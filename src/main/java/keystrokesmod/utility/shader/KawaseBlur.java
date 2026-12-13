@@ -26,7 +26,10 @@ public class KawaseBlur {
       framebufferList.add(KawaseBlur.framebuffer = RenderUtils.createFrameBuffer(null));
 
       for (int i = 1; i <= iterations; i++) {
-         Framebuffer currentBuffer = new Framebuffer((int)(mc.displayWidth / Math.pow(3.0, i)), (int)(mc.displayHeight / Math.pow(3.0, i)), false);
+         double downscale = Math.pow(3.0, i);
+         int width = Math.max(1, (int)(mc.displayWidth / downscale));
+         int height = Math.max(1, (int)(mc.displayHeight / downscale));
+         Framebuffer currentBuffer = new Framebuffer(width, height, false);
          currentBuffer.setFramebufferFilter(9729);
          GlStateManager.bindTexture(currentBuffer.framebufferTexture);
          GL11.glTexParameteri(3553, 10242, 33648);
@@ -36,7 +39,7 @@ public class KawaseBlur {
       }
    }
 
-   public static void renderBlur(int stencilFrameBufferTexture, int iterations, float offset) {
+   static Framebuffer blurScene(int iterations, float offset) {
       if (currentIterations != iterations || framebuffer.framebufferWidth != mc.displayWidth || framebuffer.framebufferHeight != mc.displayHeight) {
          initFrameBuffers(iterations);
          currentIterations = iterations;
@@ -52,20 +55,18 @@ public class KawaseBlur {
          renderFBO(framebufferList.get(i - 1), framebufferList.get(i).framebufferTexture, kawaseUp, offset);
       }
 
+      return framebufferList.get(1);
+   }
+
+   public static void renderBlur(int stencilFrameBufferTexture, int iterations, float offset) {
+      Framebuffer blurredScene = blurScene(iterations, offset);
       Framebuffer lastBuffer = framebufferList.get(0);
       lastBuffer.framebufferClear();
       lastBuffer.bindFramebuffer(false);
-      kawaseUp.init();
-      kawaseUp.setUniformf("offset", offset, offset);
-      kawaseUp.setUniformi("inTexture", 0);
-      kawaseUp.setUniformi("check", 1);
-      kawaseUp.setUniformi("textureToCheck", 16);
-      kawaseUp.setUniformf("halfpixel", 1.0F / lastBuffer.framebufferWidth, 1.0F / lastBuffer.framebufferHeight);
-      kawaseUp.setUniformf("iResolution", lastBuffer.framebufferWidth, lastBuffer.framebufferHeight);
       GL13.glActiveTexture(34000);
       RenderUtils.bindTexture(stencilFrameBufferTexture);
       GL13.glActiveTexture(33984);
-      RenderUtils.bindTexture(framebufferList.get(1).framebufferTexture);
+      bindUpsamplingShader(blurredScene, lastBuffer, offset, 16);
       ShaderUtils.drawQuads();
       kawaseUp.unload();
       mc.getFramebuffer().bindFramebuffer(true);
@@ -78,17 +79,30 @@ public class KawaseBlur {
       GlStateManager.disableBlend();
    }
 
+   static void bindUpsamplingShader(Framebuffer source, Framebuffer target, float offset, int maskTextureUnit) {
+      kawaseUp.init();
+      setUniforms(kawaseUp, target, offset);
+      kawaseUp.setUniformi("check", 1);
+      kawaseUp.setUniformi("textureToCheck", maskTextureUnit);
+      RenderUtils.bindTexture(source.framebufferTexture);
+   }
+
    private static void renderFBO(Framebuffer framebuffer, int framebufferTexture, ShaderUtils shader, float offset) {
       framebuffer.framebufferClear();
       framebuffer.bindFramebuffer(false);
       shader.init();
       RenderUtils.bindTexture(framebufferTexture);
-      shader.setUniformf("offset", offset, offset);
-      shader.setUniformi("inTexture", 0);
+      setUniforms(shader, framebuffer, offset);
       shader.setUniformi("check", 0);
-      shader.setUniformf("halfpixel", 1.0F / framebuffer.framebufferWidth, 1.0F / framebuffer.framebufferHeight);
-      shader.setUniformf("iResolution", framebuffer.framebufferWidth, framebuffer.framebufferHeight);
+      shader.setUniformi("textureToCheck", 0);
       ShaderUtils.drawQuads();
       shader.unload();
+   }
+
+   private static void setUniforms(ShaderUtils shader, Framebuffer target, float offset) {
+      shader.setUniformf("offset", offset, offset);
+      shader.setUniformi("inTexture", 0);
+      shader.setUniformf("halfpixel", 1.0F / target.framebufferWidth, 1.0F / target.framebufferHeight);
+      shader.setUniformf("iResolution", target.framebufferWidth, target.framebufferHeight);
    }
 }

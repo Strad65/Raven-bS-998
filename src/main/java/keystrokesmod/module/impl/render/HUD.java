@@ -1,6 +1,6 @@
 package keystrokesmod.module.impl.render;
 
-import java.awt.Color;
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -29,6 +29,9 @@ import org.lwjgl.opengl.GL11;
 public class HUD extends Module {
    private static final float TRANSITION_NANOS = 220_000_000.0F;
    private static final float SLIDE_DISTANCE = 16.0F;
+   private static final double BACKGROUND_HORIZONTAL_PADDING = 2.0;
+   private static final double BACKGROUND_BORDER_PIXELS = 3.0;
+   private static final int BACKGROUND_BORDER_ALPHA = 32;
    public static SliderSetting theme;
    private static SliderSetting outline;
    public static ButtonSetting alphabeticalSort;
@@ -46,7 +49,8 @@ public class HUD extends Module {
    private boolean canShowInfo;
    private String[] outlineModes = new String[]{"None", "Full", "Side"};
    private final ButtonSetting transitionAnimation;
-   private final ButtonSetting gaussianBlur;
+   private final ButtonSetting backgroundBlur;
+   private final SliderSetting blurRadius;
    private final HudBlur blur = new HudBlur();
    private final Map<Module, HudRow> rowsByModule = new IdentityHashMap<>();
    private List<HudRow> rows = new ArrayList<>();
@@ -65,7 +69,17 @@ public class HUD extends Module {
       this.registerSetting(alphabeticalSort = new ButtonSetting("Alphabetical sort", false));
       this.registerSetting(this.transitionAnimation = new ButtonSetting("Transition animation", true));
       this.registerSetting(backgroundAlpha = new SliderSetting("Background alpha", 50.0, 0.0, 100.0, 1.0));
-      this.registerSetting(this.gaussianBlur = new ButtonSetting("Gaussian blur", false));
+      this.registerSetting(this.backgroundBlur = new ButtonSetting("Blur", false) {
+         @Override
+         public void loadProfile(JsonObject data) {
+            if (!data.has(this.getName()) && data.has("Gaussian blur") && data.get("Gaussian blur").isJsonPrimitive()) {
+               this.setEnabled(data.getAsJsonPrimitive("Gaussian blur").getAsBoolean());
+            } else {
+               super.loadProfile(data);
+            }
+         }
+      });
+      this.registerSetting(this.blurRadius = new SliderSetting("Blur radius", 1.0, 0.5, 4.0, 0.1));
       this.registerSetting(gap = new SliderSetting("Gap", 2.0, 0.0, 10.0, 0.5));
       this.registerSetting(lowercase = new ButtonSetting("Lowercase", false));
       this.registerSetting(removeCloset = new ButtonSetting("Remove closet modules", false));
@@ -128,7 +142,9 @@ public class HUD extends Module {
             this.updateRows(step, starting || !animate);
          }
 
-         this.drawRows(ease(this.hudProgress));
+         float opacity = ease(this.hudProgress);
+         List<RowLayout> layout = this.layoutRows(this.rows, posX, posY, opacity);
+         this.drawRows(layout, opacity, false);
       } catch (Exception e) {
          Utils.sendMessage("&cAn error occurred rendering HUD. check your logs");
          e.printStackTrace();
@@ -175,15 +191,7 @@ public class HUD extends Module {
             row.progress = advance(row.progress, true, step);
          }
 
-         String label = module.getNameInHud();
-         if (showInfo.isToggled()) {
-            String info = module.getInfo();
-            if (!info.isEmpty()) {
-               label += " §7" + info;
-            }
-         }
-
-         row.label = lowercase.isToggled() ? label.toLowerCase() : label;
+         row.label = getLabel(module);
          nextRows.add(row);
       }
 
@@ -210,108 +218,176 @@ public class HUD extends Module {
       this.rows = nextRows;
    }
 
-   private void drawRows(float opacity) {
+   private static String getLabel(Module module) {
+      String label = module.getNameInHud();
+      if (showInfo.isToggled()) {
+         String info = module.getInfo();
+         if (!info.isEmpty()) {
+            label += " §7" + info;
+         }
+      }
+
+      return lowercase.isToggled() ? label.toLowerCase() : label;
+   }
+
+   private List<RowLayout> layoutRows(List<HudRow> rows, int anchorX, int anchorY, float opacity) {
       FontRenderer font = mc.fontRendererObj;
       boolean rightAligned = alignRight.isToggled();
-      int outlineMode = (int)outline.getInput();
-      int themeIndex = (int)theme.getInput();
-      double rowGap = gap.getInput();
-      float rowHeight = (int)(font.FONT_HEIGHT + rowGap);
-      int tintAlpha = (int)(backgroundAlpha.getInput() * 2.55);
-      boolean prepareBlur = this.gaussianBlur.isToggled();
-      boolean blurReady = false;
-      float y = posY;
-      double gradientOffset = 0.0;
-      double previousLeft = 0.0;
-      double previousRight = 0.0;
-      int previousAlpha = 0;
-      for (HudRow row : this.rows) {
-         float rowVisibility = ease(row.progress);
-         float visibility = opacity * rowVisibility;
+      float rowHeight = font.FONT_HEIGHT + (float)gap.getInput();
+      float y = anchorY;
+      double top = y - 1.0;
+      List<RowLayout> layout = new ArrayList<>(rows.size());
+      for (HudRow row : rows) {
+         float scale = ease(row.progress);
+         float visibility = opacity * scale;
          int textAlpha = Math.round(255.0F * visibility);
          // FontRenderer treats alpha values below 4 as fully opaque.
          if (textAlpha < 4) {
             continue;
          }
 
-         if (prepareBlur) {
-            blurReady = this.blur.prepare(mc);
-            prepareBlur = false;
-         }
-
          int width = font.getStringWidth(row.label);
          float slide = (1.0F - visibility) * SLIDE_DISTANCE;
-         float x = rightAligned ? posX - width + slide : posX - slide;
-         double left = x - 2;
-         double right = x + width + 0.5;
-         int color = withAlpha(Theme.getGradient(themeIndex, gradientOffset), textAlpha);
+         float x = rightAligned ? anchorX - width + slide : anchorX - slide;
+         // Keep the aligned edge covered even when a short label slides out.
+         double left = Math.min(x - 1.0, anchorX - 1.0) - BACKGROUND_HORIZONTAL_PADDING;
+         double right = Math.max(x + width + 0.5, anchorX + 0.5) + BACKGROUND_HORIZONTAL_PADDING;
+         float nextY = y + rowHeight * scale;
+         double bottom = nextY - 1.0;
+         layout.add(new RowLayout(row.label, x, y, scale, textAlpha, left, top, right, bottom));
+         y = nextY;
+         top = bottom;
+      }
+
+      if (!layout.isEmpty()) {
+         RowLayout last = layout.get(layout.size() - 1);
+         last.bottom = Math.max(last.bottom, last.textY + (font.FONT_HEIGHT + 1) * last.scale);
+      }
+
+      return layout;
+   }
+
+   private void drawRows(List<RowLayout> rows, float opacity, boolean example) {
+      if (rows.isEmpty()) {
+         return;
+      }
+
+      int outlineMode = (int)outline.getInput();
+      boolean rightAligned = alignRight.isToggled();
+      this.drawBackground(rows, opacity, outlineMode, rightAligned);
+      int themeIndex = (int)theme.getInput();
+      FontRenderer font = mc.fontRendererObj;
+      for (int i = 0; i < rows.size(); i++) {
+         RowLayout row = rows.get(i);
+         double gradientOffset = -i * (themeIndex == 0 ? 120.0 : 12.0);
+         int color = withAlpha(example ? 0xFFFFFF : Theme.getGradient(themeIndex, gradientOffset), row.textAlpha);
+
+         if (outlineMode == 1 || outlineMode == 2 && !rightAligned) {
+            RenderUtils.drawRect(row.left - 1, row.top, row.left, row.bottom, color);
+         }
+
+         if (outlineMode == 1 || outlineMode == 2 && rightAligned) {
+            RenderUtils.drawRect(row.right, row.top, row.right + 1, row.bottom, color);
+         }
+
+         if (outlineMode == 1) {
+            RowLayout above = i > 0 ? rows.get(i - 1) : null;
+            RowLayout below = i + 1 < rows.size() ? rows.get(i + 1) : null;
+            drawExposedEdge(row.left - 1, row.top - 1, row.right + 1, row.top, above, 1.0, color);
+            drawExposedEdge(row.left - 1, row.bottom, row.right + 1, row.bottom + 1, below, 1.0, color);
+         }
 
          GlStateManager.pushMatrix();
+         boolean enableBlend = row.textAlpha < 255 && !GL11.glIsEnabled(GL11.GL_BLEND);
          try {
-            GlStateManager.translate(0.0F, y, 0.0F);
-            GlStateManager.scale(1.0F, rowVisibility, 1.0F);
-            this.drawBackground(left + 1, -1, right, font.FONT_HEIGHT + 1, tintAlpha, visibility, blurReady);
-
-            if (outlineMode == 1) {
-               if (previousAlpha == 0) {
-                  RenderUtils.drawRect(left, -2, right + 1, -1, color);
-               } else {
-                  int joinColor = withAlpha(color, Math.min(previousAlpha, textAlpha));
-                  if (left != previousLeft) {
-                     RenderUtils.drawRect(Math.min(left, previousLeft), -2, Math.max(left, previousLeft) + 1, -1, joinColor);
-                  }
-                  if (right != previousRight) {
-                     RenderUtils.drawRect(Math.min(right, previousRight), -2, Math.max(right, previousRight) + 1, -1, joinColor);
-                  }
-               }
-            }
-
-            if (outlineMode == 1 || outlineMode == 2 && !rightAligned) {
-               RenderUtils.drawRect(left, -1, left + 1, font.FONT_HEIGHT + 1, color);
-            }
-
-            if (outlineMode == 1 || outlineMode == 2 && rightAligned) {
-               double borderBottom = font.FONT_HEIGHT + (rightAligned ? 1.0 : rowGap / 2.0);
-               RenderUtils.drawRect(right, -1, right + 1, borderBottom, color);
-            }
-
-            boolean enableBlend = textAlpha < 255 && !GL11.glIsEnabled(GL11.GL_BLEND);
+            GlStateManager.translate(0.0F, row.textY, 0.0F);
+            GlStateManager.scale(1.0F, row.scale, 1.0F);
             if (enableBlend) {
                GlStateManager.enableBlend();
                GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
             }
-            try {
-               font.drawString(row.label, x, 0.0F, color, true);
-            } finally {
-               if (enableBlend) {
-                  GlStateManager.disableBlend();
-               }
-            }
+            font.drawString(row.label, row.textX, 0.0F, color, true);
          } finally {
+            if (enableBlend) {
+               GlStateManager.disableBlend();
+            }
             GlStateManager.popMatrix();
          }
-
-         y += rowHeight * rowVisibility;
-         gradientOffset -= themeIndex == 0 ? 120.0 : 12.0;
-         previousLeft = left;
-         previousRight = right;
-         previousAlpha = textAlpha;
-      }
-
-      if (outlineMode == 1 && previousAlpha > 0) {
-         int color = withAlpha(Theme.getGradient(themeIndex, gradientOffset), previousAlpha);
-         RenderUtils.drawRect(previousLeft, y - 1, previousRight + 1, y, color);
       }
    }
 
-   private void drawBackground(double left, double top, double right, double bottom, int tintAlpha, float opacity, boolean blurReady) {
-      if (blurReady) {
-         this.blur.draw(left, top, right, bottom, opacity);
+   private void drawBackground(List<RowLayout> rows, float opacity, int outlineMode, boolean rightAligned) {
+      int tintAlpha = (int)(backgroundAlpha.getInput() * 2.55);
+      boolean blurred = this.backgroundBlur.isToggled()
+         && this.blur.render(mc, (float)this.blurRadius.getInput(), () -> drawBackgroundMask(rows, opacity));
+      if (tintAlpha == 0 && !blurred) {
+         return;
       }
 
-      int alpha = Math.round(tintAlpha * opacity);
-      if (alpha > 0) {
-         RenderUtils.drawRect(left, top, right, bottom, alpha << 24);
+      int tintColor = Math.round(tintAlpha * opacity) << 24;
+      if (tintColor != 0) {
+         for (RowLayout row : rows) {
+            RenderUtils.drawRect(row.left, row.top, row.right, row.bottom, tintColor);
+         }
+      }
+
+      if (outlineMode == 1) {
+         return;
+      }
+
+      boolean drawLeft = outlineMode != 2 || rightAligned;
+      boolean drawRight = outlineMode != 2 || !rightAligned;
+      int borderColor = Math.round(BACKGROUND_BORDER_ALPHA * opacity) << 24;
+      double thickness = BACKGROUND_BORDER_PIXELS / new ScaledResolution(mc).getScaleFactor();
+      for (int i = 0; i < rows.size(); i++) {
+         RowLayout row = rows.get(i);
+         double side = Math.min(thickness, (row.right - row.left) / 2.0);
+         double edge = Math.min(thickness, (row.bottom - row.top) / 2.0);
+         double innerLeft = row.left;
+         double innerRight = row.right;
+         if (drawLeft) {
+            innerLeft += side;
+            RenderUtils.drawRect(row.left, row.top, innerLeft, row.bottom, borderColor);
+         }
+         if (drawRight) {
+            innerRight -= side;
+            RenderUtils.drawRect(innerRight, row.top, row.right, row.bottom, borderColor);
+         }
+
+         RowLayout above = i > 0 ? rows.get(i - 1) : null;
+         RowLayout below = i + 1 < rows.size() ? rows.get(i + 1) : null;
+         drawExposedEdge(innerLeft, row.top, innerRight, row.top + edge, above, 0.0, borderColor);
+         drawExposedEdge(innerLeft, row.bottom - edge, innerRight, row.bottom, below, 0.0, borderColor);
+      }
+   }
+
+   private static void drawBackgroundMask(List<RowLayout> rows, float opacity) {
+      GL11.glColor4f(1.0F, 1.0F, 1.0F, opacity);
+      GL11.glBegin(GL11.GL_QUADS);
+      for (RowLayout row : rows) {
+         GL11.glVertex2d(row.left, row.top);
+         GL11.glVertex2d(row.left, row.bottom);
+         GL11.glVertex2d(row.right, row.bottom);
+         GL11.glVertex2d(row.right, row.top);
+      }
+      GL11.glEnd();
+   }
+
+   private static void drawExposedEdge(double left, double top, double right, double bottom, RowLayout neighbor, double padding, int color) {
+      if (neighbor == null) {
+         if (left < right) {
+            RenderUtils.drawRect(left, top, right, bottom, color);
+         }
+         return;
+      }
+
+      double leftEnd = Math.min(right, neighbor.left - padding);
+      double rightStart = Math.max(left, neighbor.right + padding);
+      if (left < leftEnd) {
+         RenderUtils.drawRect(left, top, leftEnd, bottom, color);
+      }
+      if (rightStart < right) {
+         RenderUtils.drawRect(rightStart, top, right, bottom, color);
       }
    }
 
@@ -335,6 +411,30 @@ public class HUD extends Module {
       private HudRow(Module module, float progress) {
          this.module = module;
          this.progress = progress;
+      }
+   }
+
+   private static class RowLayout {
+      private final String label;
+      private final float textX;
+      private final float textY;
+      private final float scale;
+      private final int textAlpha;
+      private final double left;
+      private final double top;
+      private final double right;
+      private double bottom;
+
+      private RowLayout(String label, float textX, float textY, float scale, int textAlpha, double left, double top, double right, double bottom) {
+         this.label = label;
+         this.textX = textX;
+         this.textY = textY;
+         this.scale = scale;
+         this.textAlpha = textAlpha;
+         this.left = left;
+         this.top = top;
+         this.right = right;
+         this.bottom = bottom;
       }
    }
 
@@ -366,7 +466,6 @@ public class HUD extends Module {
       final String example = "This is an-Example-HUD";
       GuiButtonExt resetPosition;
       boolean d = false;
-      int miX = 0;
       int miY = 0;
       int maX = 0;
       int maY = 0;
@@ -391,25 +490,9 @@ public class HUD extends Module {
 
       public void drawScreen(int mX, int mY, float pt) {
          drawRect(0, 0, this.width, this.height, -1308622848);
-         int miX = this.aX;
-         int miY = this.aY;
-         int maX = miX + 50;
-         int maY = miY + 32;
-         int[] clickPos = this.d(this.mc.fontRendererObj, this.example);
-         this.miX = miX;
-         this.miY = miY;
-         if (clickPos == null) {
-            this.maX = maX;
-            this.maY = maY;
-            this.clickMinX = miX;
-         } else {
-            this.maX = clickPos[0];
-            this.maY = clickPos[1];
-            this.clickMinX = clickPos[2];
-         }
-
-         HUD.posX = miX;
-         HUD.posY = miY;
+         HUD.posX = this.aX;
+         HUD.posY = this.aY;
+         this.drawPreview();
          ScaledResolution res = new ScaledResolution(this.mc);
          int x = res.getScaledWidth() / 2 - 84;
          int y = res.getScaledHeight() / 2 - 20;
@@ -423,142 +506,35 @@ public class HUD extends Module {
          super.drawScreen(mX, mY, pt);
       }
 
-      private int[] d(FontRenderer fr, String t) {
-         boolean blurReady = this.hud.gaussianBlur.isToggled() && this.hud.blur.prepare(this.mc);
-         int tintAlpha = (int)(HUD.backgroundAlpha.getInput() * 2.55);
-         if (this.empty()) {
-            int x = this.miX;
-            int y = this.miY;
-            String[] var5 = t.split("-");
-
-            for (String s : var5) {
-               if (HUD.alignRight.isToggled()) {
-                  x += this.mc.fontRendererObj.getStringWidth(var5[0]) - this.mc.fontRendererObj.getStringWidth(s);
-               }
-
-               if (blurReady) {
-                  this.hud.drawBackground(x - 1, y - 1, x + fr.getStringWidth(s) + 0.5, y + fr.FONT_HEIGHT + 1, tintAlpha, 1.0F, true);
-               }
-
-               fr.drawString(s, x, y, Color.white.getRGB(), true);
-               y += fr.FONT_HEIGHT + 2;
+      private void drawPreview() {
+         List<HudRow> previewRows = new ArrayList<>();
+         for (Module module : ModuleManager.organizedModules) {
+            if (module.isEnabled() && this.hud.canDisplay(module)) {
+               HudRow row = new HudRow(module, 1.0F);
+               row.label = getLabel(module);
+               previewRows.add(row);
             }
-
-            return null;
-         } else {
-            int longestModule = HUD.getLongestModule(this.mc.fontRendererObj);
-            int n = this.miY;
-            double n2 = 0.0;
-            String previousModule = "";
-            int lastXPos = 0;
-
-            try {
-               for (Module module : ModuleManager.organizedModules) {
-                  if (module.isEnabled() && this.hud.canDisplay(module)) {
-                     String moduleName = module.getNameInHud();
-                     if (HUD.showInfo.isToggled() && !module.getInfo().isEmpty()) {
-                        moduleName = moduleName + " §7" + module.getInfo();
-                     }
-
-                     if (HUD.lowercase.isToggled()) {
-                        moduleName = moduleName.toLowerCase();
-                     }
-
-                     int color = Theme.getGradient((int)HUD.theme.getInput(), n2);
-                     int xPos = HUD.posX;
-                     if (HUD.alignRight.isToggled()) {
-                        xPos -= this.mc.fontRendererObj.getStringWidth(moduleName);
-                     }
-
-                     this.hud.drawBackground(
-                        xPos - 1, n - 1, xPos + fr.getStringWidth(moduleName) + 0.5, n + fr.FONT_HEIGHT + 1, tintAlpha, 1.0F, blurReady
-                     );
-
-                     if (HUD.outline.getInput() == 1.0 && n2 == 0.0) {
-                        RenderUtils.drawRect(xPos - 2, n - 2, xPos + this.mc.fontRendererObj.getStringWidth(moduleName) + 1.5, n - 1, color);
-                     }
-
-                     if (n2 != 0.0 && HUD.outline.getInput() == 1.0) {
-                        double difference = this.mc.fontRendererObj.getStringWidth(previousModule)
-                           - this.mc.fontRendererObj.getStringWidth(moduleName);
-                        RenderUtils.drawRect(xPos - difference - 2.0, n - 2, xPos - 1, n - 1, color);
-                     }
-
-                     if (HUD.theme.getInput() == 0.0) {
-                        n2 -= 120.0;
-                     } else {
-                        n2 -= 12.0;
-                     }
-
-                     if (n2 != 0.0 && HUD.outline.getInput() == 1.0) {
-                        double difference = this.mc.fontRendererObj.getStringWidth(previousModule)
-                           - this.mc.fontRendererObj.getStringWidth(moduleName);
-                        if (HUD.alphabeticalSort.isToggled() && difference < 0.0) {
-                           RenderUtils.drawRect(xPos - 2, n - 2, xPos - difference - 2.0, n - 1, color);
-                        } else if (HUD.alignRight.isToggled()) {
-                           RenderUtils.drawRect(xPos - difference - 2.0, n - 2, xPos - 1, n - 1, color);
-                        } else {
-                           RenderUtils.drawRect(
-                              xPos + this.mc.fontRendererObj.getStringWidth(moduleName),
-                              n - 2,
-                              xPos - 1 + difference + this.mc.fontRendererObj.getStringWidth(moduleName),
-                              n - 1,
-                              color
-                           );
-                        }
-                     }
-
-                     if (HUD.outline.getInput() > 0.0) {
-                        if (HUD.alignRight.isToggled()) {
-                           RenderUtils.drawRect(
-                              xPos + this.mc.fontRendererObj.getStringWidth(moduleName) + 0.5,
-                              n - 1,
-                              xPos + this.mc.fontRendererObj.getStringWidth(moduleName) + 1.5,
-                              n + this.mc.fontRendererObj.FONT_HEIGHT + 1,
-                              color
-                           );
-                        } else {
-                           RenderUtils.drawRect(xPos - 2, n - 1, xPos - 1, n + this.mc.fontRendererObj.FONT_HEIGHT + 1, color);
-                        }
-                     }
-
-                     if (HUD.outline.getInput() == 1.0) {
-                        if (HUD.alignRight.isToggled()) {
-                           RenderUtils.drawRect(xPos - 2, n - 1, xPos - 1, n + this.mc.fontRendererObj.FONT_HEIGHT + 1, color);
-                        } else {
-                           RenderUtils.drawRect(
-                              xPos + this.mc.fontRendererObj.getStringWidth(moduleName) + 0.5,
-                              n - 1,
-                              xPos + this.mc.fontRendererObj.getStringWidth(moduleName) + 1.5,
-                              n + this.mc.fontRendererObj.FONT_HEIGHT + 1,
-                              color
-                           );
-                        }
-                     }
-
-                     this.mc.fontRendererObj.drawString(moduleName, xPos, n, color, true);
-                     previousModule = moduleName;
-                     lastXPos = xPos;
-                     n += this.mc.fontRendererObj.FONT_HEIGHT + 2;
-                  }
-               }
-            } catch (Exception e) {
-               Utils.sendMessage("&cAn error occurred rendering HUD. check your logs");
-               e.printStackTrace();
-            }
-
-            if (HUD.outline.getInput() == 1.0) {
-               RenderUtils.drawRect(
-                  lastXPos - 2,
-                  n - 1,
-                  lastXPos + this.mc.fontRendererObj.getStringWidth(previousModule) + 1.5,
-                  n,
-                  Theme.getGradient((int)HUD.theme.getInput(), n2)
-               );
-            }
-
-            return new int[]{this.miX + longestModule, n, this.miX - longestModule};
          }
+
+         boolean useExample = previewRows.isEmpty();
+         if (useExample) {
+            for (String label : this.example.split("-")) {
+               HudRow row = new HudRow(null, 1.0F);
+               row.label = label;
+               previewRows.add(row);
+            }
+         }
+
+         List<RowLayout> layout = this.hud.layoutRows(previewRows, this.aX, this.aY, 1.0F);
+         this.hud.drawRows(layout, 1.0F, useExample);
+         this.clickMinX = this.aX;
+         this.maX = this.aX;
+         for (RowLayout row : layout) {
+            this.clickMinX = Math.min(this.clickMinX, (int)Math.floor(row.left));
+            this.maX = Math.max(this.maX, (int)Math.ceil(row.right));
+         }
+         this.miY = (int)Math.floor(layout.get(0).top);
+         this.maY = (int)Math.ceil(layout.get(layout.size() - 1).bottom);
       }
 
       protected void mouseClickMove(int mX, int mY, int b, long t) {
@@ -595,16 +571,6 @@ public class HUD extends Module {
 
       public boolean doesGuiPauseGame() {
          return false;
-      }
-
-      private boolean empty() {
-         for (Module module : ModuleManager.organizedModules) {
-            if (module.isEnabled() && this.hud.canDisplay(module)) {
-               return false;
-            }
-         }
-
-         return true;
       }
    }
 }
