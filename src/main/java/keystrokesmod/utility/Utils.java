@@ -356,6 +356,13 @@ public class Utils {
       return mc.thePlayer.getPositionEyes(1.0F).distanceTo(en.getPositionEyes(1.0F));
    }
 
+   public static double distanceToBox(Vec3 point, AxisAlignedBB box) {
+      double x = MathHelper.clamp_double(point.xCoord, box.minX, box.maxX);
+      double y = MathHelper.clamp_double(point.yCoord, box.minY, box.maxY);
+      double z = MathHelper.clamp_double(point.zCoord, box.minZ, box.maxZ);
+      return point.distanceTo(new Vec3(x, y, z));
+   }
+
    public static boolean isInTabList(EntityPlayer p) {
       for (NetworkPlayerInfo playerInfo : mc.getNetHandler().getPlayerInfoMap()) {
          if (playerInfo.getGameProfile().equals(p.getGameProfile())) {

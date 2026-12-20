@@ -46,7 +46,6 @@ import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement;
 import net.minecraft.network.play.client.C09PacketHeldItemChange;
 import net.minecraft.network.play.client.C0APacketAnimation;
 import net.minecraft.network.play.client.C07PacketPlayerDigging.Action;
-import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MathHelper;
@@ -1171,12 +1170,7 @@ public class KillAura extends Module {
       }
 
       Vec3 playerEyePos = mc.thePlayer.getPositionEyes(((IAccessorMinecraft)mc).getTimer().renderPartialTicks);
-      AxisAlignedBB boundingBox = target.getEntityBoundingBox();
-      double nearestX = MathHelper.clamp_double(playerEyePos.xCoord, boundingBox.minX, boundingBox.maxX);
-      double nearestY = MathHelper.clamp_double(playerEyePos.yCoord, boundingBox.minY, boundingBox.maxY);
-      double nearestZ = MathHelper.clamp_double(playerEyePos.zCoord, boundingBox.minZ, boundingBox.maxZ);
-      Vec3 nearestPoint = new Vec3(nearestX, nearestY, nearestZ);
-      return playerEyePos.distanceTo(nearestPoint);
+      return Utils.distanceToBox(playerEyePos, target.getEntityBoundingBox());
    }
 
    private int getBestSwapSlot() {

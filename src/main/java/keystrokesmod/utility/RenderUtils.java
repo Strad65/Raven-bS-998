@@ -97,18 +97,15 @@ public class RenderUtils {
    }
 
    public static void drawPlayerBoundingBox(Vec3 pos, int color) {
+      drawPlayerBoundingBox(mc.thePlayer, pos, color);
+   }
+
+   public static void drawPlayerBoundingBox(EntityPlayer player, Vec3 pos, int color) {
       GlStateManager.pushMatrix();
-      double x = pos.xCoord - mc.getRenderManager().viewerPosX;
-      double y = pos.yCoord - mc.getRenderManager().viewerPosY;
-      double z = pos.zCoord - mc.getRenderManager().viewerPosZ;
-      AxisAlignedBB bbox = mc.thePlayer.getEntityBoundingBox().expand(0.1, 0.1, 0.1);
-      AxisAlignedBB axis = new AxisAlignedBB(
-         bbox.minX - mc.thePlayer.posX + x,
-         bbox.minY - mc.thePlayer.posY + y,
-         bbox.minZ - mc.thePlayer.posZ + z,
-         bbox.maxX - mc.thePlayer.posX + x,
-         bbox.maxY - mc.thePlayer.posY + y,
-         bbox.maxZ - mc.thePlayer.posZ + z
+      AxisAlignedBB axis = player.getEntityBoundingBox().expand(0.1, 0.1, 0.1).offset(
+         pos.xCoord - mc.getRenderManager().viewerPosX - player.posX,
+         pos.yCoord - mc.getRenderManager().viewerPosY - player.posY,
+         pos.zCoord - mc.getRenderManager().viewerPosZ - player.posZ
       );
       float a = (color >> 24 & 0xFF) / 255.0F;
       float r = (color >> 16 & 0xFF) / 255.0F;

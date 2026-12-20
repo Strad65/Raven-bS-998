@@ -124,6 +124,7 @@ public class ModuleManager {
    public static Module antiBot;
    public static NoSlow noSlow;
    public static KillAura killAura;
+   public static Backtrack backtrack;
    public static AutoBlock autoBlock;
    public static Module autoClicker;
    public static Module hitBox;
@@ -174,7 +175,7 @@ public class ModuleManager {
       this.addModule(autoClicker = new AutoClicker());
       this.addModule(LongJump = new LongJump());
       this.addModule(new AimAssist());
-      this.addModule(new Backtrack());
+      this.addModule(backtrack = new Backtrack());
       this.addModule(weather = new Weather());
       this.addModule(chatCommands = new ChatCommands());
       this.addModule(new ClickAssist());
