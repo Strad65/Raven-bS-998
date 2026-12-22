@@ -41,7 +41,6 @@ public class HUD extends Module {
    private static final float HORIZONTAL_PADDING = 3.0F;
    private static final int GLYPH_AND_SHADOW_HEIGHT = 8;
    private static final int TEXT_SHADOW_ALPHA = 74;
-   private static final int NAME_COLOR = 0xF2F5F7;
    private static final int VALUE_COLOR = 0xD0D6DE;
    private static final int UNIT_COLOR = 0xC3CBD5;
    private static final int INFO_COLOR = 0xC0CAD5;
@@ -402,14 +401,21 @@ public class HUD extends Module {
          GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
          GL11.glDisable(GL11.GL_DEPTH_TEST);
 
+         int themeIndex = Math.max(0, Math.min(Theme.values().length - 1, theme.getInputAsInt()));
+         float rowHeight = Math.max(1.0F, this.rowHeight());
+         float baseTop = layout.get(0).top;
+
          for (RowLayout row : layout) {
+            double rowPosition = (row.top - baseTop) / rowHeight;
+            double delay = themeIndex == 0 ? rowPosition * 300.0 : rowPosition * 0.8;
+            int nameColor = Theme.getGradient(themeIndex, delay);
             // FontRenderer interprets alpha below 4 as an unspecified alpha channel.
             int shadowAlpha = row.textAlpha * TEXT_SHADOW_ALPHA / 255;
             if (shadowAlpha >= 4) {
-               row.label.draw(font, row.textX + 1, row.textY + 1, shadowAlpha, true);
+               row.label.draw(font, row.textX + 1, row.textY + 1, nameColor, shadowAlpha, true);
             }
             if (row.textAlpha >= 4) {
-               row.label.draw(font, row.textX, row.textY, row.textAlpha, false);
+               row.label.draw(font, row.textX, row.textY, nameColor, row.textAlpha, false);
             }
          }
       } finally {
@@ -430,7 +436,7 @@ public class HUD extends Module {
    }
 
    private static int withAlpha(int color, int alpha) {
-      return color | (alpha << 24);
+      return (color & 0x00FFFFFF) | (alpha << 24);
    }
 
    private static final class HudRow {
@@ -505,8 +511,8 @@ public class HUD extends Module {
          }
       }
 
-      private void draw(FontRenderer font, int x, int y, int alpha, boolean shadow) {
-         font.drawString(this.name, x, y, withAlpha(shadow ? 0 : NAME_COLOR, alpha));
+      private void draw(FontRenderer font, int x, int y, int nameColor, int alpha, boolean shadow) {
+         font.drawString(this.name, x, y, withAlpha(shadow ? 0 : nameColor, alpha));
          for (TextSpan span : this.spans) {
             font.drawString(span.text, x + span.offset, y, withAlpha(shadow ? 0 : span.color, alpha));
          }
