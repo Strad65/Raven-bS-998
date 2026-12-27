@@ -1,44 +1,35 @@
 package keystrokesmod.clickgui.components.impl;
 
+import java.util.List;
+import keystrokesmod.clickgui.GuiStyle;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.setting.impl.DescriptionSetting;
-import keystrokesmod.utility.Theme;
-import net.minecraft.client.Minecraft;
-import org.lwjgl.opengl.GL11;
 
 public class DescriptionComponent extends Component {
-   public DescriptionSetting desc;
-   private ModuleComponent p;
-   public float o;
-   public float x;
-   public float y;
+   private List<String> lines;
+   private int measuredWidth;
+   private int measuredScale = -1;
 
-   public DescriptionComponent(DescriptionSetting desc, ModuleComponent b, float o) {
-      this.desc = desc;
-      this.p = b;
-      this.x = b.categoryComponent.getX() + b.categoryComponent.getWidth();
-      this.y = b.categoryComponent.getY() + b.yPos;
-      this.o = o;
+   public DescriptionComponent(DescriptionSetting description) {
+      super(description, null);
    }
 
    @Override
-   public void render() {
-      GL11.glPushMatrix();
-      GL11.glScaled(0.5, 0.5, 0.5);
-      Minecraft.getMinecraft()
-         .fontRendererObj
-         .drawString(
-            this.desc.getDesc(),
-            (this.p.categoryComponent.getX() + 4.0F) * 2.0F,
-            (this.p.categoryComponent.getY() + this.o + 4.0F) * 2.0F,
-            Theme.getGradient(Theme.descriptor[0], Theme.descriptor[1], 0.0),
-            true
-         );
-      GL11.glPopMatrix();
+   public void measure(GuiStyle ui, int availableWidth) {
+      if (measuredScale != ui.fontScale() || measuredWidth != availableWidth) {
+         measuredScale = ui.fontScale();
+         measuredWidth = availableWidth;
+         lines = ui.wrap(((DescriptionSetting)setting).getDesc(), availableWidth);
+         height = 8 + lines.size() * 11;
+      }
    }
 
    @Override
-   public void updateHeight(float n) {
-      this.o = n;
+   public void render(GuiStyle ui) {
+      int cy = y + 9 + (hitHeight - height) / 2;
+      for (String line : lines) {
+         ui.label(line, x, cy, width, GuiStyle.MUTED);
+         cy += 11;
+      }
    }
 }

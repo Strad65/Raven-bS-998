@@ -87,6 +87,7 @@ import keystrokesmod.module.impl.render.BedESP;
 import keystrokesmod.module.impl.render.BreakProgress;
 import keystrokesmod.module.impl.render.Chams;
 import keystrokesmod.module.impl.render.ChestESP;
+import keystrokesmod.module.impl.render.ClickGUI;
 import keystrokesmod.module.impl.render.ExtendCamera;
 import keystrokesmod.module.impl.render.HUD;
 import keystrokesmod.module.impl.render.Indicators;
@@ -228,6 +229,7 @@ public class ModuleManager {
       this.addModule(antiShuffle = new AntiShuffle());
       this.addModule(chams = new Chams());
       this.addModule(new ChestESP());
+      this.addModule(new ClickGUI());
       this.addModule(new Nametags());
       this.addModule(playerESP = new PlayerESP());
       this.addModule(new Tracers());

@@ -156,7 +156,9 @@ public class Displace extends Module {
       // RotationHelper (which dispatched KillAura's silent rotations for this
       // tick) but before KillAura's own attack decision, so KillAura can
       // suppress its duplicate attack via killAuraOverride().
-      if (killAura.isToggled() && KillAura.target != null && canDisplace(KillAura.target, true, true)) {
+      AutoBlockController timing = AutoBlock.activeController();
+      if (killAura.isToggled() && KillAura.target != null && (timing == null || !timing.mustWaitForRelease())
+         && canDisplace(KillAura.target, true, true)) {
          trigger(2);
          this.executeQueued();
       }

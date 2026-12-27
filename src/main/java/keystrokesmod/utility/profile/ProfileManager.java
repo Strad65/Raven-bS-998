@@ -106,6 +106,10 @@ public class ProfileManager {
          moduleInformation.addProperty("posY", ModuleManager.sprint.posY);
          moduleInformation.addProperty("text", ModuleManager.sprint.text);
       } else if (module instanceof Gui) {
+         moduleInformation.add("dropdown", keystrokesmod.Raven.clickGui.saveDropdown());
+         moduleInformation.add("modern", keystrokesmod.Raven.clickGui.saveModern());
+         moduleInformation.addProperty("windowOffsetX", keystrokesmod.Raven.clickGui.getOffsetX());
+         moduleInformation.addProperty("windowOffsetY", keystrokesmod.Raven.clickGui.getOffsetY());
          for (CategoryComponent c : ClickGui.categories) {
             moduleInformation.addProperty(c.category.name(), c.x + "," + c.y + "," + c.opened);
          }
@@ -233,6 +237,17 @@ public class ProfileManager {
                                     ModuleManager.sprint.text = text;
                                  }
                               } else if (currentProfileGuiSave && module.getName().equals("Gui")) {
+                                 if (moduleInformation.has("dropdown") && moduleInformation.get("dropdown").isJsonObject()) {
+                                    keystrokesmod.Raven.clickGui.restoreDropdown(moduleInformation.getAsJsonObject("dropdown"));
+                                 }
+                                 if (moduleInformation.has("modern") && moduleInformation.get("modern").isJsonObject()) {
+                                    keystrokesmod.Raven.clickGui.restoreModern(moduleInformation.getAsJsonObject("modern"));
+                                 }
+                                 if (moduleInformation.has("windowOffsetX") && moduleInformation.has("windowOffsetY")) {
+                                    keystrokesmod.Raven.clickGui.restorePosition(
+                                       moduleInformation.get("windowOffsetX").getAsInt(), moduleInformation.get("windowOffsetY").getAsInt()
+                                    );
+                                 }
                                  for (Entry<String, JsonElement> setting : moduleInformation.entrySet()) {
                                     String settingName = setting.getKey();
                                     if (Module.categoriesString.contains(settingName)) {
@@ -243,8 +258,8 @@ public class ProfileManager {
 
                                        for (CategoryComponent c : ClickGui.categories) {
                                           if (c.category.name().equals(settingName)) {
-                                             c.setX(posX, true);
-                                             c.setY(posY, true);
+                                             c.x = posX;
+                                             c.y = posY;
                                              if (statesStr.length > 2) {
                                                 boolean opened = Boolean.parseBoolean(statesStr[2]);
                                                 c.opened = opened;

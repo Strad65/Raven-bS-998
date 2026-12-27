@@ -1,187 +1,73 @@
 package keystrokesmod.clickgui.components.impl;
 
+import keystrokesmod.clickgui.GuiStyle;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.client.Gui;
 import keystrokesmod.module.setting.impl.KeySetting;
-import keystrokesmod.utility.Theme;
-import keystrokesmod.utility.profile.ProfileModule;
-import net.minecraft.client.Minecraft;
 import org.lwjgl.input.Keyboard;
-import org.lwjgl.opengl.GL11;
+import static keystrokesmod.clickgui.GuiStyle.*;
 
 public class BindComponent extends Component {
-   public boolean isBinding;
-   public ModuleComponent moduleComponent;
-   public float o;
-   public float x;
-   private float y;
-   public KeySetting keySetting;
-   public float xOffset;
+   private final Module mod;
+   private final KeySetting key;
+   public boolean binding;
 
-   public BindComponent(ModuleComponent moduleComponent, float o) {
-      this.moduleComponent = moduleComponent;
-      this.x = moduleComponent.categoryComponent.getX() + moduleComponent.categoryComponent.getWidth();
-      this.y = moduleComponent.categoryComponent.getY() + moduleComponent.yPos;
-      this.o = o;
-   }
-
-   public BindComponent(ModuleComponent moduleComponent, KeySetting keySetting, float o) {
-      this.moduleComponent = moduleComponent;
-      this.x = moduleComponent.categoryComponent.getX() + moduleComponent.categoryComponent.getWidth();
-      this.y = moduleComponent.categoryComponent.getY() + moduleComponent.yPos;
-      this.keySetting = keySetting;
-      this.o = o;
+   public BindComponent(Module mod, KeySetting key) {
+      super(key, key == null ? null : key.group);
+      this.mod = mod;
+      this.key = key;
    }
 
    @Override
-   public void updateHeight(float n) {
-      this.o = n;
-   }
-
-   @Override
-   public void render() {
-      GL11.glPushMatrix();
-      GL11.glScaled(0.5, 0.5, 0.5);
-      if (this.keySetting == null) {
-         this.drawString(
-            !this.moduleComponent.mod.canBeEnabled() && this.moduleComponent.mod.script == null
-               ? "Module cannot be bound."
-               : (this.isBinding ? "Press a key..." : "Current bind: '§e" + this.getKeyAsStr(false) + "§r'")
-         );
-      } else {
-         Minecraft.getMinecraft()
-            .fontRendererObj
-            .drawStringWithShadow(
-               this.isBinding ? "Press a key..." : this.keySetting.getName() + ": '§e" + this.getKeyAsStr(true) + "§r'",
-               (this.moduleComponent.categoryComponent.getX() + 4.0F) * 2.0F + this.xOffset,
-               (this.moduleComponent.categoryComponent.getY() + this.o + (this.keySetting == null ? 3 : 4)) * 2.0F,
-               Theme.getGradient(Theme.descriptor[0], Theme.descriptor[1], 0.0)
-            );
+   public void render(GuiStyle ui) {
+      int cy = y + hitHeight / 2;
+      if (key == null && !mod.canBeEnabled()) {
+         ui.label("No keybind", x, cy, width, MUTED);
+         return;
       }
+      String value = binding ? "Press a key" : currentKey();
+      int w = Math.min(width * 2 / 3, Math.max(30, ui.width(value) + 12));
+      int right = x + width;
+      boolean showIcon = key == null && width > 145 && !ui.isModern();
+      if (showIcon) icon(KEY, x, cy, MUTED);
+      int left = x + (showIcon ? 18 : 0);
+      String name = key != null ? key.getName() : mod.isHidden() ? "Keybind (hidden)" : "Keybind";
+      ui.label(name, left, cy, right - w - left - 4, key == null && mod.isHidden() ? 0xFFFFC783 : LABEL);
+      ui.control(right - w, cy - 8, w, 16, 4, binding ? PURPLE : hovered ? TRACK : LINE);
+      ui.label(value, right - w + Math.max(6, (w - ui.width(value)) / 2), cy, w - 10, binding ? TEXT : ui.accent);
+   }
 
-      GL11.glPopMatrix();
+   public String currentKey() {
+      return keyName(key == null ? mod.getKeycode() : key.getKey());
+   }
+
+   private String keyName(int code) {
+      if (code == 0) return "None";
+      if (code == 1069) return "Scroll up";
+      if (code == 1070) return "Scroll down";
+      if (code >= 1000) return "M" + (code - 1000);
+      return code > 0 && code < Keyboard.KEYBOARD_SIZE && Keyboard.getKeyName(code) != null ? Keyboard.getKeyName(code) : "?";
    }
 
    @Override
-   public void drawScreen(int x, int y) {
-      this.y = this.moduleComponent.categoryComponent.getModuleY() + this.o;
-      this.x = this.moduleComponent.categoryComponent.getX();
-   }
-
-   @Override
-   public boolean onClick(int x, int y, int button) {
-      if (this.overSetting(x, y) && this.moduleComponent.isOpened && this.moduleComponent.mod.canBeEnabled() && this.moduleComponent.isVisible(this)) {
-         if (button == 0) {
-            this.isBinding = !this.isBinding;
-         } else if (button == 1 && this.moduleComponent.mod.moduleCategory() != Module.category.profiles && this.keySetting == null) {
-            this.moduleComponent.mod.setHidden(!this.moduleComponent.mod.isHidden());
-            if (keystrokesmod.Raven.currentProfile != null) {
-               ((ProfileModule)keystrokesmod.Raven.currentProfile.getModule()).saved = false;
-            }
-         } else if (button > 1 && this.isBinding) {
-            if (this.keySetting != null) {
-               this.keySetting.setKey(button + 1000);
-            } else {
-               this.moduleComponent.mod.setBind(button + 1000);
-            }
-
-            if (keystrokesmod.Raven.currentProfile != null) {
-               ((ProfileModule)keystrokesmod.Raven.currentProfile.getModule()).saved = false;
-            }
-
-            this.isBinding = false;
-         }
-      }
-
-      return false;
-   }
-
-   @Override
-   public void onScroll(int scroll) {
-      if (this.isBinding && scroll != 0) {
-         if (this.keySetting != null) {
-            this.keySetting.setKey(scroll > 0 ? 1069 : 1070);
-         } else {
-            this.moduleComponent.mod.setBind(scroll > 0 ? 1069 : 1070);
-         }
-
-         if (keystrokesmod.Raven.currentProfile != null) {
-            ((ProfileModule)keystrokesmod.Raven.currentProfile.getModule()).saved = false;
-         }
-
-         this.isBinding = false;
+   public void click(int mx, int button) {
+      if (key == null && !mod.canBeEnabled()) return;
+      if (button == 0) {
+         binding = !binding;
+      } else if (button == 1 && key == null && mod.moduleCategory() != Module.category.profiles) {
+         mod.setHidden(!mod.isHidden());
+         changed();
       }
    }
 
-   @Override
-   public void keyTyped(char t, int keybind) {
-      if (this.isBinding) {
-         if (keybind != 11 && keybind != 1) {
-            if (keystrokesmod.Raven.currentProfile != null) {
-               ((ProfileModule)keystrokesmod.Raven.currentProfile.getModule()).saved = false;
-            }
-
-            if (this.keySetting != null) {
-               this.keySetting.setKey(keybind);
-            } else {
-               this.moduleComponent.mod.setBind(keybind);
-            }
-         } else {
-            if (this.moduleComponent.mod instanceof Gui) {
-               this.moduleComponent.mod.setBind(54);
-            } else if (this.keySetting != null) {
-               this.keySetting.setKey(0);
-            } else {
-               this.moduleComponent.mod.setBind(0);
-            }
-
-            if (keystrokesmod.Raven.currentProfile != null) {
-               ((ProfileModule)keystrokesmod.Raven.currentProfile.getModule()).saved = false;
-            }
-         }
-
-         this.isBinding = false;
+   public void bind(int code) {
+      if (code == Keyboard.KEY_ESCAPE || code == Keyboard.KEY_0) {
+         code = key == null && mod instanceof Gui ? Keyboard.KEY_RSHIFT : 0;
       }
-   }
-
-   public boolean overSetting(int x, int y) {
-      return x > this.x && x < this.x + this.moduleComponent.categoryComponent.getWidth() && y > this.y - 1.0F && y < this.y + 12.0F;
-   }
-
-   public String getKeyAsStr(boolean isKey) {
-      int key = isKey ? this.keySetting.getKey() : this.moduleComponent.mod.getKeycode();
-      return key >= 1000 ? (key != 1069 && key != 1070 ? "M" + (key - 1000) : this.getScroll(key)) : Keyboard.getKeyName(key);
-   }
-
-   public String getScroll(int key) {
-      if (key == 1069) {
-         return "MScrollUp";
-      } else {
-         return key == 1070 ? "MScrollDown" : "&cERROR";
-      }
-   }
-
-   @Override
-   public int getHeight() {
-      return this.keySetting != null ? 0 : 16;
-   }
-
-   private void drawString(String s) {
-      Minecraft.getMinecraft()
-         .fontRendererObj
-         .drawStringWithShadow(
-            s,
-            (this.moduleComponent.categoryComponent.getX() + 4.0F) * 2.0F + this.xOffset,
-            (this.moduleComponent.categoryComponent.getY() + this.o + (this.keySetting == null ? 3 : 4)) * 2.0F,
-            !this.moduleComponent.mod.hidden
-               ? Theme.getGradient(Theme.descriptor[0], Theme.descriptor[1], 0.0)
-               : Theme.getGradient(Theme.hiddenBind[0], Theme.hiddenBind[1], 0.0)
-         );
-   }
-
-   @Override
-   public void onGuiClosed() {
-      this.isBinding = false;
+      if (key == null) mod.setBind(code);
+      else key.setKey(code);
+      binding = false;
+      changed();
    }
 }

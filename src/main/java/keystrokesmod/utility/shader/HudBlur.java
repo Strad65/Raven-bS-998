@@ -27,20 +27,29 @@ public final class HudBlur {
    private boolean unavailable;
 
    public boolean render(Minecraft mc, float radius, Runnable drawMask) {
+      return capture(mc, radius, drawMask) != 0;
+   }
+
+   /** The texture is shared. Sample it before the next Kawase pass and never write into it. */
+   public int capture(Minecraft mc, float radius) {
+      return capture(mc, radius, null);
+   }
+
+   private int capture(Minecraft mc, float radius, Runnable drawMask) {
       if (this.unavailable || radius <= 0.0F || !OpenGlHelper.isFramebufferEnabled()) {
-         return false;
+         return 0;
       }
 
       ContextCapabilities capabilities = GLContext.getCapabilities();
       if (!capabilities.OpenGL20) {
-         return false;
+         return 0;
       }
 
       Framebuffer scene = mc.getFramebuffer();
       int drawFramebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
       if (scene == null || scene.framebufferTexture <= 0 || scene.framebufferObject != drawFramebuffer
          || scene.framebufferWidth <= 0 || scene.framebufferHeight <= 0) {
-         return false;
+         return 0;
       }
 
       boolean separateReadFramebuffer = capabilities.OpenGL30 || capabilities.GL_ARB_framebuffer_object;
@@ -63,18 +72,21 @@ public final class HudBlur {
          GL11.glDisable(GL11.GL_FOG);
          GL11.glColorMask(true, true, true, true);
 
-         this.mask = RenderUtils.createFrameBuffer(this.mask);
-         this.mask.framebufferClear();
-         this.mask.bindFramebuffer(false);
-         GL11.glDisable(GL11.GL_DEPTH_TEST);
-         GL20.glUseProgram(0);
-         GL11.glDisable(GL11.GL_TEXTURE_2D);
-         GL13.glActiveTexture(GL13.GL_TEXTURE0 + MASK_TEXTURE_UNIT);
-         GL11.glDisable(GL11.GL_TEXTURE_2D);
-         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-         drawMask.run();
+         if (drawMask != null) {
+            this.mask = RenderUtils.createFrameBuffer(this.mask);
+            this.mask.framebufferClear();
+            this.mask.bindFramebuffer(false);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL20.glUseProgram(0);
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0 + MASK_TEXTURE_UNIT);
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            drawMask.run();
+         }
 
          Framebuffer blurredScene = KawaseBlur.blurScene(PASSES, radius);
+         if (drawMask == null) return blurredScene.framebufferTexture;
          scene.bindFramebuffer(true);
          GL11.glDisable(GL11.GL_DEPTH_TEST);
          GL11.glEnable(GL11.GL_BLEND);
@@ -85,11 +97,11 @@ public final class HudBlur {
          GL13.glActiveTexture(GL13.GL_TEXTURE0);
          KawaseBlur.bindUpsamplingShader(blurredScene, scene, radius, MASK_TEXTURE_UNIT);
          ShaderUtils.drawQuads();
-         return true;
+         return blurredScene.framebufferTexture;
       } catch (RuntimeException | LinkageError e) {
          this.unavailable = true;
          Utils.log.warn("Could not initialize HUD Kawase blur", e);
-         return false;
+         return 0;
       } finally {
          // Framebuffer creation and clearing also update GlStateManager's cache.
          GlStateManager.bindTexture(previousTexture);

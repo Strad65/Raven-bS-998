@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import keystrokesmod.event.ClientRotationEvent;
 import keystrokesmod.event.PostMotionEvent;
+import keystrokesmod.event.PreEntityVelocityEvent;
 import keystrokesmod.event.PreSlotScrollEvent;
 import keystrokesmod.event.PreUpdateEvent;
 import keystrokesmod.event.SendPacketEvent;
@@ -86,7 +87,10 @@ public class KillAura extends Module {
    private ButtonSetting requireMouseDown;
    private ButtonSetting silentSwing;
    private ButtonSetting weaponOnly;
-   private String[] autoBlockModes = new String[]{"Manual", "Vanilla", "Partial", "Interact A", "Interact B", "Swap", "Hypixel", "Hypixel 2"};
+   private static final int BLINK_MODE = 8;
+   private String[] autoBlockModes = new String[]{"Manual", "Vanilla", "Partial", "Interact A", "Interact B", "Swap", "Hypixel", "Hypixel 2", "Blink"};
+   final AutoBlockController blinkBlock;
+   private boolean blinkBlockActive;
    private String[] rotationModes = new String[]{"Silent", "Lock view", "None"};
    private String[] rotateModes = new String[]{"Attack", "Swing"};
    private String[] sortModes = new String[]{"Distance", "Health", "Hurttime", "Yaw"};
@@ -134,6 +138,7 @@ public class KillAura extends Module {
       super("KillAura", Module.category.combat);
       this.registerSetting(this.aps = new SliderSetting("APS", 16.0, 1.0, 20.0, 0.5));
       this.registerSetting(this.autoBlockMode = new SliderSetting("Autoblock", 0, this.autoBlockModes));
+      this.blinkBlock = new AutoBlockController(this);
       this.registerSetting(this.fov = new SliderSetting("FOV", 360.0, 30.0, 360.0, 4.0));
       this.registerSetting(this.attackRange = new SliderSetting("Range (attack)", 3.0, 3.0, 6.0, 0.05));
       this.registerSetting(this.swingRange = new SliderSetting("Range (swing)", 3.3, 3.0, 8.0, 0.05));
@@ -158,6 +163,15 @@ public class KillAura extends Module {
       this.registerSetting(this.weaponOnly = new ButtonSetting("Weapon only", false));
    }
 
+   boolean isBlinkMode() {
+      return this.autoBlockMode.getInputAsInt() == BLINK_MODE;
+   }
+
+   @Override
+   public void guiUpdate() {
+      this.blinkBlock.setVisible(this.isBlinkMode());
+   }
+
    @Override
    public String getInfo() {
       return this.rotationMode.getInput() == 2.0 ? String.valueOf((int)this.fov.getInput()) : this.rotationModes[(int)this.rotationMode.getInput()];
@@ -174,14 +188,15 @@ public class KillAura extends Module {
    public void onDisable() {
       this.hitMap.clear();
       this.lastSet = 0;
-      if (this.autoBlockOverride()) {
+      this.shouldAttack = false;
+      if (this.blinkBlockActive || this.autoBlockOverride()) {
          this.resetAutoblock(true);
       }
 
       this.blink = false;
       this.interactTicks = 0;
       this.setTarget(null);
-      if (this.rotated || this.reset) {
+      if ((this.rotated || this.reset) && mc.thePlayer != null) {
          this.resetYaw();
       }
 
@@ -197,9 +212,20 @@ public class KillAura extends Module {
    @SubscribeEvent(priority = EventPriority.HIGH)
    public void onPreUpdate(PreUpdateEvent e) {
       this.targeting = false;
+      // Switch owners before attacking so the old mode cannot hold the key or buffer the new attack.
+      if (this.isBlinkMode() != (this.previousAutoBlockMode == BLINK_MODE)) {
+         if (this.blinkBlockActive && this.blinkBlock.mustWaitForRelease()) {
+            this.delayTicks = Math.max(this.delayTicks, 1);
+         }
+         this.resetAutoblock(true);
+         this.srb();
+         this.shouldAttack = false;
+         this.previousAutoBlockMode = this.autoBlockMode.getInputAsInt();
+      }
       this.wasUsing = mc.gameSettings.keyBindUseItem.isKeyDown();
       this.hb2 = false;
       if (target == null) {
+         this.shouldAttack = false;
          if ((!Utils.holdingSword() || this.canNb()) && this.hasTargeted && Mouse.isButtonDown(1) && Utils.tabbedIn()) {
             KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), true);
          }
@@ -365,6 +391,12 @@ public class KillAura extends Module {
 
    @SubscribeEvent(priority = EventPriority.HIGH)
    public void onSendPacket(SendPacketEvent e) {
+      if (this.blinkBlockActive) {
+         this.blinkBlock.onSendPacket(e);
+         if (e.isCanceled()) {
+            return;
+         }
+      }
       if (Utils.nullCheck()) {
          Packet packet = e.getPacket();
          if (packet instanceof C08PacketPlayerBlockPlacement) {
@@ -395,6 +427,9 @@ public class KillAura extends Module {
 
    @SubscribeEvent
    public void onRenderTick(RenderTickEvent event) {
+      if (this.blinkBlockActive) {
+         this.blinkBlock.onRenderTick(event);
+      }
       if (Utils.nullCheck()) {
          if (event.phase == Phase.START && System.currentTimeMillis() - this.lastTime >= this.delay && target != null) {
             this.lastTime = System.currentTimeMillis();
@@ -411,6 +446,10 @@ public class KillAura extends Module {
 
    @SubscribeEvent
    public void onMouse(MouseEvent e) {
+      if (e.button == 1 && this.isBlinkMode()) {
+         this.blinkBlock.onMouse(e);
+         return;
+      }
       if (e.button == 0 || e.button == 1) {
          if (!Utils.holdingWeapon() || target == null || !this.settingCondition()) {
             return;
@@ -471,6 +510,9 @@ public class KillAura extends Module {
    }
 
    public void onCustomMouse(int button, boolean state) {
+      if (button == 1 && this.isBlinkMode()) {
+         return;
+      }
       if (!this.autoBlockOverride()) {
          if (button == 1) {
             if (state) {
@@ -517,6 +559,13 @@ public class KillAura extends Module {
    @SubscribeEvent
    public void onWorldJoin(EntityJoinWorldEvent e) {
       if (e.entity == mc.thePlayer) {
+         this.blinkBlock.onWorldChange();
+         if (this.blinkBlockActive) {
+            this.blinkBlockActive = false;
+            this.hasAutoblocked = false;
+         }
+         this.shouldAttack = false;
+         target = attackingEntity = null;
          this.hitMap.clear();
          this.lastSet = 0;
          this.hostileMobs.clear();
@@ -524,14 +573,25 @@ public class KillAura extends Module {
       }
    }
 
+   @SubscribeEvent
+   public void onPreEntityVelocity(PreEntityVelocityEvent e) {
+      if (this.blinkBlockActive) {
+         this.blinkBlock.onPreEntityVelocity(e);
+         this.hasAutoblocked = this.blinkBlock.isHolding();
+      }
+   }
+
    private void setTarget(Entity entity) {
+      if (target != entity && (this.blinkBlockActive || AutoBlock.isTimingBlocks())) {
+         this.shouldAttack = false;
+      }
       if (entity != null && entity instanceof EntityLivingBase) {
          target = (EntityLivingBase)entity;
          this.sAttacked++;
          this.t = true;
       } else {
          this.srb();
-         if (this.autoBlockOverride()) {
+         if (this.blinkBlockActive || this.autoBlockOverride()) {
             this.resetAutoblock(true);
          }
 
@@ -677,6 +737,19 @@ public class KillAura extends Module {
    }
 
    private void handleSwingAndAttack(double distance, boolean swung) {
+      boolean inAttackDistance = this.inRange(target, this.attackRange.getInput() - this.attackv);
+      AutoBlockController timing = AutoBlock.activeController();
+      if (timing != null) {
+         if (this.shouldAttack && inAttackDistance) {
+            timing.prepareAttack();
+         }
+         // Keep one pending attack. Recheck range and aim after the release tick, before swinging.
+         if (timing.mustWaitForRelease()) {
+            attackingEntity = null;
+            return;
+         }
+      }
+
       // Displace integration: let the Displace module override this attack with
       // a knockback-displaced one (port of the source KillAura Displace checks).
       int displace = Displace.killAuraOverride(target);
@@ -684,7 +757,6 @@ public class KillAura extends Module {
          this.shouldAttack = false;
       }
 
-      boolean inAttackDistance = this.inRange(target, this.attackRange.getInput() - this.attackv);
       if ((distance <= this.swingRange.getInput() || inAttackDistance)
          && this.shouldAttack
          && !swung
@@ -713,6 +785,9 @@ public class KillAura extends Module {
          }
       } else {
          attackingEntity = null;
+         if (timing != null) {
+            this.shouldAttack = false;
+         }
       }
    }
 
@@ -819,7 +894,7 @@ public class KillAura extends Module {
          }
 
          this.previousAutoBlockMode = (int)this.autoBlockMode.getInput();
-         if (this.t && this.hasAutoblocked) {
+         if (!this.blinkBlockActive && this.t && this.hasAutoblocked) {
             ReflectionUtils.setItemInUse(this.blockingClient);
          }
       }
@@ -830,7 +905,7 @@ public class KillAura extends Module {
    }
 
    public boolean autoBlockOverride() {
-      return this.autoBlockMode.getInput() > 0.0 && Utils.holdingSword() && this.manualBlock();
+      return this.autoBlockMode.getInput() > 0.0 && Utils.nullCheck() && this.manualBlock();
    }
 
    private float unwrapYaw(float yaw, float prevYaw) {
@@ -844,6 +919,12 @@ public class KillAura extends Module {
    }
 
    private void handleAutoBlock(double distance) {
+      if (this.isBlinkMode()) {
+         // Vanilla handles the use-item key. Keep attacks on the normal APS timer.
+         this.blinkBlockActive = true;
+         this.handleSwingAndAttack(distance, false);
+         return;
+      }
       boolean inAttackDistance = this.inRange(target, this.attackRange.getInput() - this.attackv);
       if (inAttackDistance) {
          attackingEntity = target;
@@ -1059,6 +1140,15 @@ public class KillAura extends Module {
 
    @SubscribeEvent
    public void onPostMotion(PostMotionEvent e) {
+      if (this.blinkBlockActive) {
+         if (this.hb2 && target != null && this.isBlinkMode()) {
+            this.blinkBlock.tick();
+            this.hasAutoblocked = this.blinkBlock.isHolding();
+         } else {
+            this.resetAutoblock(true);
+         }
+         return;
+      }
       boolean swung = false;
       if (this.hb2) {
          if (this.hasAutoblocked || this.autoBlockMode.getInput() != 3.0 && this.autoBlockMode.getInput() != 6.0 || ModuleUtils.swapTick <= 0) {
@@ -1324,6 +1414,12 @@ public class KillAura extends Module {
    }
 
    public void resetAutoblock(boolean unblock) {
+      if (this.blinkBlockActive) {
+         this.blinkBlockActive = false;
+         this.blinkBlock.reset();
+         this.hasAutoblocked = false;
+         return;
+      }
       if (this.hasAutoblocked) {
          this.blink = false;
          if (keystrokesmod.Raven.packetsHandler.playerSlot.get() != mc.thePlayer.inventory.currentItem && this.swapped) {

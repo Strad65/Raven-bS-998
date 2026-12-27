@@ -22,7 +22,7 @@ public class Gui extends Module {
       this.registerSetting(scrollSpeed = new SliderSetting("Scroll speed", 50.0, 2.0, 90.0, 1.0));
       this.registerSetting(darkBackground = new ButtonSetting("Dark background", true));
       this.registerSetting(limitToScreen = new ButtonSetting("Limit to screen", false));
-      this.registerSetting(rainBowOutlines = new ButtonSetting("Rainbow outlines", true));
+      this.registerSetting(rainBowOutlines = new ButtonSetting("Rainbow outlines", false));
       this.registerSetting(removePlayerModel = new ButtonSetting("Remove player model", false));
       this.registerSetting(removeWatermark = new ButtonSetting("Remove watermark", false));
    }

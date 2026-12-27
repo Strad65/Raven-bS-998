@@ -1,6 +1,7 @@
 package keystrokesmod.mixin.impl.network;
 
 import io.netty.channel.ChannelHandlerContext;
+import keystrokesmod.Raven;
 import keystrokesmod.event.NoEventPacketEvent;
 import keystrokesmod.event.ReceivePacketEvent;
 import keystrokesmod.event.ReceivePacketNoEvent;
@@ -34,6 +35,11 @@ public class MixinNetworkManager {
          if (sendPacketEvent.isCanceled()) {
             ci.cancel();
          }
+      }
+
+      // A queued packet only reaches this point when it is actually released, including no-event sends.
+      if (!ci.isCancelled() && Raven.packetsHandler != null && !Raven.packetsHandler.allowDispatch(p_sendPacket_1_)) {
+         ci.cancel();
       }
    }
 

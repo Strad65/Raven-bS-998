@@ -1,32 +1,75 @@
 package keystrokesmod.clickgui.components;
 
-public class Component {
-   public void render() {
+import java.util.Collections;
+import java.util.List;
+import keystrokesmod.Raven;
+import keystrokesmod.clickgui.GuiStyle;
+import keystrokesmod.module.setting.Setting;
+import keystrokesmod.module.setting.impl.GroupSetting;
+import keystrokesmod.utility.profile.ProfileModule;
+
+/** A settings row. Rendering and hit testing share the same bounds, including group indentation. */
+public abstract class Component {
+   public final Setting setting;
+   public final GroupSetting group;
+   public int x, y, width;
+   public int height = 20;
+   protected boolean hovered;
+   protected int hitHeight;
+
+   protected Component(Setting setting, GroupSetting group) {
+      this.setting = setting;
+      this.group = group;
    }
 
-   public void drawScreen(int x, int y) {
+   public void measure(GuiStyle ui, int availableWidth) {}
+
+   /** Keep a stable label height while the value of a narrow control changes. */
+   protected static final class Caption {
+      private int measuredWidth, measuredScale = -1;
+      private List<String> lines;
+
+      public Caption() {}
+
+      public int measure(GuiStyle ui, String text, int width, boolean wrap) {
+         int limit = wrap ? width : 0;
+         if (limit != measuredWidth || measuredScale != ui.fontScale()) {
+            measuredWidth = limit;
+            measuredScale = ui.fontScale();
+            lines = wrap && ui.width(text) > width ? ui.wrap(text, width) : Collections.singletonList(text);
+         }
+         return (lines.size() - 1) * 12;
+      }
+
+      public void draw(GuiStyle ui, int x, int cy, int width, int color) {
+         for (String line : lines) {
+            ui.label(line, x, cy, width, ui.isModern() && line.startsWith("(") ? GuiStyle.MUTED : color);
+            cy += 12;
+         }
+      }
    }
 
-   public boolean onClick(int x, int y, int b) {
-      return false;
+   public void layout(GuiStyle ui, int left, int top, int right) {
+      layout(ui, left, top, right, height);
    }
 
-   public void mouseReleased(int x, int y, int m) {
+   public void layout(GuiStyle ui, int left, int top, int right, int rowHeight) {
+      hitHeight = rowHeight;
+      x = left + (group == null ? 0 : rowHeight <= 16 ? 4 : 9);
+      width = right - x;
+      y = top;
+      hovered = ui.over(x, y, width, hitHeight);
    }
 
-   public void keyTyped(char t, int k) {
+   public boolean contains(int mx, int my) {
+      return GuiStyle.contains(mx, my, x, y, width, hitHeight);
    }
 
-   public void updateHeight(float n) {
-   }
+   public abstract void render(GuiStyle ui);
 
-   public int getHeight() {
-      return 0;
-   }
+   public void click(int mx, int button) {}
 
-   public void onGuiClosed() {
-   }
-
-   public void onScroll(int scroll) {
+   protected static void changed() {
+      if (Raven.currentProfile != null) ((ProfileModule)Raven.currentProfile.getModule()).saved = false;
    }
 }

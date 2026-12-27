@@ -5,8 +5,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import keystrokesmod.event.PostUpdateEvent;
 import keystrokesmod.event.ReceivePacketEvent;
 import keystrokesmod.event.SendPacketEvent;
+import keystrokesmod.module.impl.combat.AutoBlock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.item.ItemSword;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.client.C02PacketUseEntity;
 import net.minecraft.network.play.client.C07PacketPlayerDigging;
@@ -16,6 +18,7 @@ import net.minecraft.network.play.client.C0APacketAnimation;
 import net.minecraft.network.play.client.C02PacketUseEntity.Action;
 import net.minecraft.network.play.server.S09PacketHeldItemChange;
 import net.minecraft.network.play.server.S0CPacketSpawnPlayer;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
@@ -30,13 +33,52 @@ public class PacketsHandler {
    public AtomicInteger playerSlot = new AtomicInteger(-1);
    public AtomicInteger serverSlot = new AtomicInteger(-1);
    private final boolean handleSlots = true;
+   private volatile boolean swordInUse;
+   private volatile boolean releasedSwordThisTick;
+
+   public boolean isSwordInUse() {
+      return this.swordInUse;
+   }
+
+   public boolean mustWaitForSwordRelease() {
+      return this.swordInUse || this.releasedSwordThisTick || this.C07.sentCurrentTick.get();
+   }
+
+   private boolean blocksAttack(C02PacketUseEntity packet) {
+      return packet.getAction() == Action.ATTACK && (this.swordInUse || this.releasedSwordThisTick) && AutoBlock.isTimingBlocks();
+   }
+
+   // Track the order accepted by NetworkManager, independent of when packets entered a delay queue.
+   public boolean allowDispatch(Packet<?> packet) {
+      if (packet instanceof C08PacketPlayerBlockPlacement) {
+         C08PacketPlayerBlockPlacement use = (C08PacketPlayerBlockPlacement)packet;
+         if (use.getPlacedBlockDirection() == 255 && use.getStack() != null && use.getStack().getItem() instanceof ItemSword) {
+            this.swordInUse = true;
+         }
+      } else if (packet instanceof C07PacketPlayerDigging
+         && ((C07PacketPlayerDigging)packet).getStatus() == C07PacketPlayerDigging.Action.RELEASE_USE_ITEM) {
+         this.swordInUse = false;
+         this.releasedSwordThisTick = true;
+      } else if (packet instanceof C02PacketUseEntity) {
+         return !this.blocksAttack((C02PacketUseEntity)packet);
+      }
+      return true;
+   }
+
+   @SubscribeEvent
+   public void onWorldJoin(EntityJoinWorldEvent e) {
+      if (e.entity == this.mc.thePlayer) {
+         this.swordInUse = false;
+         this.releasedSwordThisTick = false;
+      }
+   }
 
    @SubscribeEvent(priority = EventPriority.HIGHEST)
    public void onSendPacket(SendPacketEvent e) {
       if (!e.isCanceled()) {
          Packet<?> packet = e.getPacket();
          if (packet instanceof C02PacketUseEntity) {
-            if (this.C07.sentCurrentTick.get()) {
+            if (this.C07.sentCurrentTick.get() || this.blocksAttack((C02PacketUseEntity)packet)) {
                e.setCanceled(true);
                return;
             }
@@ -91,6 +133,7 @@ public class PacketsHandler {
 
    @SubscribeEvent(priority = EventPriority.HIGHEST)
    public void onPostUpdate(PostUpdateEvent e) {
+      this.releasedSwordThisTick = false;
       this.C08.updateStatesPostUpdate();
       this.C07.updateStatesPostUpdate();
       this.C02.updateStatesPostUpdate();

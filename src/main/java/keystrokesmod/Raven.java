@@ -4,8 +4,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import keystrokesmod.clickgui.ClickGui;
-import keystrokesmod.event.PostProfileLoadEvent;
-import keystrokesmod.event.PostSetSliderEvent;
 import keystrokesmod.helper.DebugHelper;
 import keystrokesmod.helper.MouseHelper;
 import keystrokesmod.helper.PingHelper;
@@ -138,16 +136,6 @@ public class Raven {
             profile.getModule().onKeyBind();
          }
       }
-   }
-
-   @SubscribeEvent
-   public void onPostProfileLoad(PostProfileLoadEvent e) {
-      clickGui.onSliderChange();
-   }
-
-   @SubscribeEvent
-   public void onPostSetSlider(PostSetSliderEvent e) {
-      clickGui.onSliderChange();
    }
 
    @SubscribeEvent
