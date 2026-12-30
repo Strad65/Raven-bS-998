@@ -9,8 +9,6 @@ import java.util.Map;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.clickgui.components.impl.CategoryComponent;
 import keystrokesmod.clickgui.components.impl.ModuleComponent;
-import keystrokesmod.clickgui.components.impl.SliderComponent;
-import keystrokesmod.clickgui.components.impl.StyleComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.client.Gui;
 import keystrokesmod.module.impl.render.ClickGUI;
@@ -36,12 +34,16 @@ final class PanelLayout {
 
    private static final class Panel {
       final CategoryComponent category;
-      final Map<ModuleComponent, ModuleExpansion> expansions = new HashMap<>();
+      final Map<ModuleComponent, UiTransition> expansions = new HashMap<>();
       final List<Row> rows = new ArrayList<>();
       final WindowLayout.Scroll scroll = new WindowLayout.Scroll();
       int x, y, savedX, savedY, content, view, offset, enabled;
       boolean open, detached, shown, compactHidden, animating;
-      long openedAt, lastClick;
+      final UiTransition headerHover = new UiTransition(135, 185);
+      UiTransition resize;
+      int previousView;
+      boolean wasAnimating;
+      long lastClick;
       int reveal = -1;
 
       Panel(CategoryComponent category) {
@@ -53,9 +55,29 @@ final class PanelLayout {
          content += visible;
       }
 
+      void animateView(long now) {
+         previousView = view;
+         resize = UiTransition.reveal();
+         resize.update(true, now);
+      }
+
+      void setView(int target, long now) {
+         // Row snapping can change the viewport by a few pixels on the last frame.
+         if (wasAnimating && !animating && resize == null && target > 0 && target < view) {
+            previousView = view;
+            resize = new UiTransition(105, 105);
+            resize.update(true, now);
+         }
+         view = target;
+         if (resize == null) return;
+         float fraction = resize.fraction(now);
+         view = Math.round(previousView + (target - previousView) * fraction);
+         if (fraction >= 1) resize = null;
+      }
+
       boolean expanded(ModuleComponent module) {
-         ModuleExpansion expansion = expansions.get(module);
-         return expansion != null && expansion.isOpening();
+         UiTransition expansion = expansions.get(module);
+         return expansion != null && expansion.active();
       }
 
       int fit(int limit, boolean modern) {
@@ -86,6 +108,10 @@ final class PanelLayout {
 
    void resize(int width, int height) {
       drag = null;
+      for (Panel p : panels) {
+         p.resize = null;
+         p.headerHover.reset();
+      }
       screenW = width;
       screenH = height;
       // Reserve a title for every category even on the smallest scaled Minecraft window.
@@ -107,7 +133,8 @@ final class PanelLayout {
          Panel panel = panels.get(i);
          panel.detached = false;
          panel.open = i < columns || (panel.category.category == Module.category.client && columns == 5 && screenH >= 360);
-         panel.lastClick = panel.openedAt = 0;
+         panel.lastClick = 0;
+         panel.resize = null;
          panel.reveal = -1;
          panel.expansions.clear();
          panel.scroll.reset();
@@ -129,19 +156,20 @@ final class PanelLayout {
       }
       panel.compactHidden = false;
       panel.rows.clear();
-      panel.enabled = panel.content = panel.view = 0;
+      panel.enabled = panel.content = 0;
+      panel.wasAnimating = panel.animating;
       panel.animating = false;
       panel.expansions.keySet().retainAll(c.modules);
-      long now = System.nanoTime();
+      long now = ui.frameTime();
       for (ModuleComponent module : c.modules) {
          if (!query.isEmpty() && !module.mod.getName().toLowerCase(Locale.ROOT).contains(query)) continue;
          if (module.mod.isEnabled()) panel.enabled++;
-         if (!isOpen(panel)) continue;
+         if (!isOpen(panel) && panel.resize == null) continue;
          panel.add(module, null, rowHeight, rowHeight);
-         ModuleExpansion expansion = panel.expansions.get(module);
+         UiTransition expansion = panel.expansions.get(module);
          if (expansion == null) continue;
          float fraction = expansion.fraction(now);
-         if (!expansion.isOpening() && fraction <= 0) {
+         if (!expansion.active() && fraction <= 0) {
             panel.expansions.remove(module);
             continue;
          }
@@ -149,25 +177,27 @@ final class PanelLayout {
          addSettings(ui, panel, module, fraction);
       }
       panel.shown = query.isEmpty() || !panel.rows.isEmpty();
+      if (!panel.shown) {
+         panel.headerHover.reset();
+         panel.view = 0;
+      }
       if (panel.rows.isEmpty() && !raven) panel.content = rowHeight;
    }
 
-   private int settingHeight(Component setting) {
-      if (raven) return setting instanceof SliderComponent || setting instanceof StyleComponent ? 16 : 12;
-      return setting.height + (modern ? 6 : 0);
-   }
-
    private void addSettings(GuiStyle ui, Panel panel, ModuleComponent module, float fraction) {
-      List<Component> settings = module.visibleSettings(ui, panelWidth - 2 * padding);
+      List<Component> settings = module.visibleSettings(ui, panelWidth - 2 * padding, raven);
       int bindHeight = raven ? 12 : !module.mod.canBeEnabled() ? 0 : modern ? 27 : 21;
       int total = bindHeight;
-      for (Component setting : settings) total += settingHeight(setting);
+      for (Component setting : settings) {
+         total += setting.revealedHeight;
+         panel.animating |= setting.revealedHeight > 0 && setting.revealedHeight < setting.fullHeight;
+      }
       int remaining = Math.round(total * fraction);
       for (Component setting : settings) {
          if (remaining <= 0) return;
-         int height = settingHeight(setting);
-         panel.add(module, setting, height, Math.min(height, remaining));
-         remaining -= height;
+         if (setting.revealedHeight == 0) continue;
+         panel.add(module, setting, setting.fullHeight, Math.min(setting.revealedHeight, remaining));
+         remaining -= setting.revealedHeight;
       }
       if (remaining > 0) panel.add(module, module.bind, bindHeight, remaining);
    }
@@ -180,31 +210,20 @@ final class PanelLayout {
       return raven || (panel.detached && query.isEmpty());
    }
 
-   private void placeFloating(Panel panel) {
+   private void placeFloating(Panel panel, long now) {
       int margin = Gui.limitToScreen.isToggled() ? 0 : panelWidth - 40;
       panel.x = Math.max(2 - margin, Math.min(panel.x, screenW - panelWidth - 3 + margin));
       int minY = raven ? 1 : toolbarY + 16;
       panel.y = Math.max(minY, Math.min(panel.y, screenH - header - (isOpen(panel) ? rowHeight * 2 + 4 : 4)));
-      if (isOpen(panel)) {
-         int limit = Math.max(0, screenH - panel.y - header - footer - 2);
-         panel.view = revealHeight(panel, raven ? Math.min(panel.content, limit) : panel.fit(limit, modern));
-      }
-   }
-
-   private int revealHeight(Panel p, int height) {
-      if (p.openedAt == 0) return height;
-      float t = 1 - (System.nanoTime() - p.openedAt) / 150_000_000f;
-      if (t <= 0) {
-         p.openedAt = 0;
-         return height;
-      }
-      return Math.round(height * (1 - t * t * t));
+      int limit = Math.max(0, screenH - panel.y - header - footer - 2);
+      int target = raven ? Math.min(panel.content, limit) : panel.fit(limit, modern);
+      panel.setView(isOpen(panel) ? target : 0, now);
    }
 
    private void arrange(GuiStyle ui) {
       for (Panel p : panels) {
          measure(ui, p);
-         if (floating(p)) placeFloating(p);
+         if (floating(p)) placeFloating(p, ui.frameTime());
       }
       if (raven) return;
       int count = 0;
@@ -236,11 +255,15 @@ final class PanelLayout {
             p.x = left + col * (panelWidth + gap);
             p.y = y;
             p.compactHidden = accordion && p != front;
+            // Allocate the final heights first. Interpolating that whole column prevents
+            // a neighbour from snapping when the available space is redistributed.
+            int target = 0;
             if (isOpen(p)) {
                int limit = Math.max(0, available / open--);
-               p.view = revealHeight(p, p.fit(limit, modern));
-               available -= p.view;
+               target = p.fit(limit, modern);
+               available -= target;
             }
+            p.setView(target, ui.frameTime());
             y += header + p.view + gap + footer;
          }
       }
@@ -262,7 +285,10 @@ final class PanelLayout {
       String next = raven ? "" : search.getText().toLowerCase(Locale.ROOT).trim();
       if (!query.equals(next)) {
          query = next;
-         for (Panel p : panels) p.scroll.reset();
+         for (Panel p : panels) {
+            p.scroll.reset();
+            p.resize = null;
+         }
       }
       if (drag != null && (moved || Math.abs(mouseX - pressX) + Math.abs(mouseY - pressY) > 2)) {
          drag.detached = moved = true;
@@ -305,9 +331,10 @@ final class PanelLayout {
    }
 
    private void drawPanel(GuiStyle ui, Panel p) {
-      boolean hover = ui.over(p.x, p.y, panelWidth, header);
+      boolean overHeader = ui.over(p.x, p.y, panelWidth, header);
+      float hover = p.headerHover.update(overHeader, ui.frameTime());
       if (raven) {
-         RavenSkin.panel(p.category, p.x, p.y, header + p.view + 1, hover);
+         RavenSkin.panel(p.category, p.x, p.y, header + p.view + 1, overHeader);
       } else if (modern) {
          ui.modern.panel(p.category, p.x, p.y, panelWidth, header, panelHeight(p), hover);
       } else {
@@ -317,7 +344,7 @@ final class PanelLayout {
       if (p.view <= 0) return;
       int top = p.y + header;
       p.offset = p.scroll.update(p.content, p.view);
-      if (p.reveal >= 0 && p.openedAt == 0) {
+      if (p.reveal >= 0 && p.resize == null) {
          int target = Math.min(p.reveal, p.reveal + rowHeight * 4 - p.view);
          p.scroll.reveal(target);
          if (!p.animating) p.reveal = -1;
@@ -328,10 +355,11 @@ final class PanelLayout {
          int y = top + row.top - p.offset;
          if (y + row.visible <= top || y >= top + p.view) continue;
          if (row.setting == null) {
-            boolean over = ui.over(p.x, y, panelWidth, rowHeight) && ui.mouseY >= top;
-            if (raven) RavenSkin.module(row.module.mod, p.x, y, over);
-            else if (modern) ui.modern.module(ui, row.module.mod, p.x, y, panelWidth, rowHeight, p.expanded(row.module), over);
-            else DropdownSkin.module(ui, row.module.mod, p.x, y, panelWidth, rowHeight, p.expanded(row.module), over);
+            boolean over = isOpen(p) && ui.over(p.x, y, panelWidth, rowHeight) && ui.mouseY >= top && ui.mouseY < top + p.view;
+            float level = row.module.hover(ui, over);
+            if (raven) RavenSkin.module(row.module.mod, p.x, y, level);
+            else if (modern) ui.modern.module(ui, row.module.mod, p.x, y, panelWidth, rowHeight, p.expanded(row.module), level);
+            else DropdownSkin.module(ui, row.module.mod, p.x, y, panelWidth, rowHeight, p.expanded(row.module), level);
          } else {
             Component setting = row.setting;
             // Keep the row at full size. Only its visible slice moves the following modules.
@@ -387,16 +415,15 @@ final class PanelLayout {
       }
       p.lastClick = System.nanoTime();
       int localY = my - p.y - header;
-      if (localY >= p.view) return null;
+      if (!isOpen(p) || localY >= p.view) return null;
       for (Row row : p.rows) {
          int y = localY + p.offset - row.top;
          if (y < 0 || y >= row.visible) continue;
          if (row.setting != null) return p.expanded(row.module) && row.visible == row.height ? row.setting : null;
          ModuleComponent module = row.module;
          if (button == 1 || (button == 0 && (!module.mod.canBeEnabled() || (!raven && !modern && mx >= p.x + panelWidth - 23)))) {
-            ModuleExpansion expansion = p.expansions.get(module);
-            if (expansion == null) p.expansions.put(module, new ModuleExpansion(p.lastClick));
-            else expansion.reverse(p.lastClick);
+            UiTransition expansion = p.expansions.computeIfAbsent(module, key -> UiTransition.reveal());
+            expansion.update(!expansion.active(), p.lastClick);
             p.reveal = p.expanded(module) ? row.top : -1;
          } else if (button == 0) module.mod.toggle();
          break;
@@ -408,7 +435,12 @@ final class PanelLayout {
       p.lastClick = System.nanoTime();
       p.open = !isOpen(p);
       if (raven) p.category.opened = p.open;
-      p.openedAt = p.open ? System.nanoTime() : 0;
+      p.animateView(p.lastClick);
+      if (!floating(p)) {
+         for (Panel other : panels) {
+            if (other != p && !floating(other) && other.x == p.x) other.animateView(p.lastClick);
+         }
+      }
    }
 
    void release(boolean click) {
@@ -418,7 +450,7 @@ final class PanelLayout {
 
    void scroll(int mx, int my, int delta) {
       Panel p = at(mx, my);
-      if (p != null && p.view > 0) {
+      if (p != null && isOpen(p) && p.view > 0) {
          p.reveal = -1;
          p.scroll.scroll(delta);
       }

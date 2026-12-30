@@ -47,7 +47,7 @@ public class ClickGui extends GuiScreen {
    private final Timer opening = new Timer(240);
    private CategoryComponent category;
    private ModuleComponent selected;
-   private ModuleExpansion workspaceReveal;
+   private UiTransition workspaceReveal;
    private int settingsBottom;
    private SliderComponent slider;
    private BindComponent binding;
@@ -111,6 +111,7 @@ public class ClickGui extends GuiScreen {
       slider = null;
       dragging = false;
       workspaceReveal = null;
+      ui.beginFrame(0);
       activePanels = next;
       ui.pixel = next == dropdownPanels;
       ui.modern = next == modernPanels ? modernSkin : null;
@@ -215,6 +216,7 @@ public class ClickGui extends GuiScreen {
    @Override
    public void drawScreen(int mx, int my, float ticks) {
       updateStyle(false);
+      ui.beginFrame(System.nanoTime());
       drawBackdrop(mx, my);
       if (dragging) {
          window.offsetX = mx - dragX;
@@ -325,7 +327,8 @@ public class ClickGui extends GuiScreen {
          int y = top + i * ROW - listOffset;
          if (y + ROW <= top || y >= window.bottom) continue;
          ModuleComponent module = results.get(i);
-         module.drawRow(ui, x + 6, y + 10, w - 13, selected == module, ui.over(x + 6, y, w - 13, ROW));
+         boolean over = ui.mouseY >= top && ui.mouseY < window.bottom && ui.over(x + 6, y, w - 13, ROW);
+         module.drawRow(ui, x + 6, y + 10, w - 13, selected == module, over);
       }
       if (results.isEmpty()) ui.label("No matches", x + 13, top + 14, w - 20, MUTED);
       endClip();
@@ -356,7 +359,7 @@ public class ClickGui extends GuiScreen {
       int offset = settingsScroll.update(content, h);
       settingsBottom = bottom;
       if (workspaceReveal != null) {
-         float fraction = workspaceReveal.fraction(System.nanoTime());
+         float fraction = workspaceReveal.fraction(ui.frameTime());
          if (fraction >= 1) workspaceReveal = null;
          else settingsBottom = top + Math.round(fraction * Math.min(h, Math.max(32, content)));
       }
@@ -425,7 +428,10 @@ public class ClickGui extends GuiScreen {
             int i = (my - window.listTop + listOffset) / ROW;
             if (i >= results.size()) return;
             select(results.get(i));
-            if (button == 1) workspaceReveal = new ModuleExpansion(System.nanoTime());
+            if (button == 1 && workspaceReveal == null) {
+               workspaceReveal = UiTransition.reveal();
+               workspaceReveal.update(true, System.nanoTime());
+            }
             if (button == 0 && selected.mod.canBeEnabled()) selected.mod.toggle();
          }
       } else if (selected != null) {

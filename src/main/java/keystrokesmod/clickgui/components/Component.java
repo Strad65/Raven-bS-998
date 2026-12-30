@@ -14,6 +14,9 @@ public abstract class Component {
    public final GroupSetting group;
    public int x, y, width;
    public int height = 20;
+   // Measured in the active style, before and after clipping by a settings group.
+   public int fullHeight, revealedHeight;
+   public boolean interactive = true;
    protected boolean hovered;
    protected int hitHeight;
 
@@ -58,11 +61,11 @@ public abstract class Component {
       x = left + (group == null ? 0 : rowHeight <= 16 ? 4 : 9);
       width = right - x;
       y = top;
-      hovered = ui.over(x, y, width, hitHeight);
+      hovered = interactive && ui.over(x, y, width, hitHeight);
    }
 
    public boolean contains(int mx, int my) {
-      return GuiStyle.contains(mx, my, x, y, width, hitHeight);
+      return interactive && GuiStyle.contains(mx, my, x, y, width, hitHeight);
    }
 
    public abstract void render(GuiStyle ui);

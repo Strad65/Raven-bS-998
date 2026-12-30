@@ -44,14 +44,15 @@ final class DropdownSkin {
    }
 
    static void panel(GuiStyle ui, CategoryComponent category, int x, int y, int w, int header, int h,
-                     boolean open, boolean hover, int enabled) {
+                     boolean open, float hover, int enabled) {
       int cy = y + header / 2;
       int accent = ui.accent;
-      cut(x + 2, y + 3, w, h, 0x60040810);
-      cut(x, y, w, h, hover ? accent : EDGE);
-      cut(x + 1, y + 1, w - 2, h - 2, 0xFF171D2B);
-      cut(x + 1, y + 1, w - 2, header - 2, hover ? 0xFF2D354C : 0xFF21293B);
-      rect(x + 3, y, w - 6, 1, accent);
+      int tint = mix(0xFF171D2B, accent, 0.08f + 0.12f * hover);
+      softBorder(x, y, w, h, 0x6B000000 | (tint & 0xFFFFFF));
+      cut(x, y, w, h, 0xB0000000 | (tint & 0xFFFFFF));
+      cut(x + 1, y + 1, w - 2, h - 2, 0xEC171D2B);
+      cut(x + 1, y + 1, w - 2, header - 2, mix(0xFF21293B, 0xFF2D354C, hover));
+      rect(x + 3, y, w - 6, 1, mix(tint, accent, 0.38f + 0.24f * hover));
       rect(x + 4, y + 1, 15, 1, accent);
       icon(category.category.ordinal(), x + 8, cy, accent);
       ui.label("§l" + category.name, x + 26, cy, w - 68, TEXT);
@@ -61,19 +62,19 @@ final class DropdownSkin {
       if (h > header) rect(x + 2, y + header - 1, w - 4, 1, EDGE);
    }
 
-   static void module(GuiStyle ui, Module mod, int x, int y, int w, int h, boolean expanded, boolean hover) {
+   static void module(GuiStyle ui, Module mod, int x, int y, int w, int h, boolean expanded, float hover) {
       boolean on = mod.isEnabled();
       int cy = y + h / 2;
-      int color = on ? ui.accent : hover || expanded ? TEXT : LABEL;
+      int color = mix(on ? ui.accent : expanded ? TEXT : LABEL, on ? mix(ui.accent, TEXT, 0.33f) : TEXT, hover);
       if (mod.script != null && mod.script.error) color = 0xFFFF7078;
       if (mod instanceof ProfileModule && on && !((ProfileModule)mod).saved) color = 0xFFFFC783;
-      if (hover || expanded) rect(x + 3, y, w - 6, h, hover ? 0xFF2C364B : 0xFF222B3E);
+      if (hover > 0 || expanded) rect(x + 3, y, w - 6, h, mix(expanded ? 0xFF222B3E : 0xFF171D2B, 0xFF2C364B, hover));
       if (on) {
          rect(x + 3, y + 1, w - 6, h - 2, (ui.accent & 0xFFFFFF) | 0x17000000);
          rect(x + 3, y + 2, 2, h - 4, ui.accent);
       }
       ui.label(mod.getName(), x + 11, cy, w - 35, color);
-      int mark = expanded || hover ? ui.accent : 0xFF68728E;
+      int mark = expanded ? ui.accent : mix(0xFF68728E, ui.accent, hover);
       rect(x + w - 17, cy, 7, 1, mark);
       if (!expanded) rect(x + w - 14, cy - 3, 1, 7, mark);
    }

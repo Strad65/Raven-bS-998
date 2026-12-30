@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import keystrokesmod.clickgui.GuiStyle;
+import keystrokesmod.clickgui.UiTransition;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.render.ClickGUI;
@@ -23,6 +24,8 @@ public class ModuleComponent {
    private final List<Component> settings = new ArrayList<>();
    private final Map<GroupSetting, GroupComponent> groups = new HashMap<>();
    private final List<Component> visible = new ArrayList<>();
+   private final UiTransition highlight = new UiTransition(135, 185);
+   private long lastFrame;
 
    public ModuleComponent(Module mod) {
       this.mod = mod;
@@ -45,8 +48,17 @@ public class ModuleComponent {
       }
    }
 
-   public void drawRow(GuiStyle ui, int x, int cy, int width, boolean selected, boolean hover) {
-      if (selected || hover) box(x, cy - 10, width, 20, 5, selected ? ACTIVE : HOVER);
+   public float hover(GuiStyle ui, boolean over) {
+      // Hidden or filtered rows must not flash a stale highlight when they reappear.
+      if (!ui.follows(lastFrame)) highlight.reset();
+      lastFrame = ui.frameTime();
+      return highlight.update(over, lastFrame);
+   }
+
+   public void drawRow(GuiStyle ui, int x, int cy, int width, boolean selected, boolean over) {
+      float hover = hover(ui, over);
+      int background = selected ? mix(ACTIVE, 0xFF423E62, hover) : mix(0xFF171A28, HOVER, hover);
+      if (selected || hover > 0) box(x, cy - 10, width, 20, 5, background);
       int color = mod.isEnabled() ? MINT : TRACK;
       boolean error = mod.script != null && mod.script.error;
       boolean unsaved = mod instanceof ProfileModule && mod.isEnabled() && !((ProfileModule)mod).saved;
@@ -56,38 +68,60 @@ public class ModuleComponent {
       int dot = x + (compact ? 4 : 7);
       box(dot, cy - 3, 6, 6, 3, color);
       if (!mod.isEnabled() && !error) {
-         box(dot + 1, cy - 2, 4, 4, 2, selected ? ACTIVE : hover ? HOVER : 0xFF171A28);
+         box(dot + 1, cy - 2, 4, 4, 2, background);
       }
-      ui.label(mod.getName(), dot + (compact ? 10 : 12), cy, width - (compact ? 16 : 36), error || unsaved ? color : selected || hover ? TEXT : LABEL);
-      if (!compact && (selected || hover)) icon(RIGHT, x + width - 15, cy, selected ? ACCENT : MUTED);
+      ui.label(mod.getName(), dot + (compact ? 10 : 12), cy, width - (compact ? 16 : 36), error || unsaved ? color : selected ? TEXT : mix(LABEL, TEXT, hover));
+      if (!compact && (selected || hover > 0)) icon(RIGHT, x + width - 15, cy, selected ? ACCENT : mix(MUTED & 0xFFFFFF, MUTED, hover));
    }
 
-   public List<Component> visibleSettings(GuiStyle ui, int width) {
+   public List<Component> visibleSettings(GuiStyle ui, int width, boolean raven) {
       visible.clear();
+      for (GroupComponent group : groups.values()) group.childHeight = 0;
       for (Component row : settings) {
          GroupComponent group = groups.get(row.group);
-         if (!row.setting.visible || (group != null && (!group.opened || !group.setting.visible))) continue;
-         visible.add(row);
+         if (!row.setting.visible || (group != null && !group.setting.visible)) continue;
          row.measure(ui, width);
+         row.fullHeight = row.height + (ui.isModern() ? 6 : 0);
+         if (raven) row.fullHeight = row instanceof SliderComponent || row instanceof StyleComponent ? 16 : 12;
+         if (group != null) group.childHeight += row.fullHeight;
+         visible.add(row);
+      }
+
+      // Reveal a group as a single block, even when its children have different heights.
+      for (GroupComponent group : groups.values()) {
+         group.remaining = Math.round(group.childHeight * group.reveal.fraction(ui.frameTime()));
+      }
+      for (Component row : visible) {
+         GroupComponent group = groups.get(row.group);
+         row.revealedHeight = row.fullHeight;
+         if (group != null) {
+            row.revealedHeight = Math.min(group.remaining, row.fullHeight);
+            group.remaining -= row.revealedHeight;
+         }
+         row.interactive = group == null || (group.isOpened() && row.revealedHeight == row.fullHeight);
       }
       return visible;
    }
 
    public int measureSettings(GuiStyle ui, int width) {
       int height = 12;
-      for (Component row : visibleSettings(ui, width)) height += row.height;
+      for (Component row : visibleSettings(ui, width, false)) height += row.revealedHeight;
       return height;
    }
 
    public void drawSettings(GuiStyle ui, int left, int right, int top, int bottom, int offset) {
-      clip(left - 6, top, right - left + 12, bottom - top);
+      int clipWidth = right - left + 12;
+      clip(left - 6, top, clipWidth, bottom - top);
       int y = top + 6 - offset;
       for (Component row : visible) {
          row.layout(ui, left, y, right);
-         y += row.height;
-         if (y <= top || row.y >= bottom) continue;
-         if (row.group != null) box(left + 1, row.y, 1, row.height, 0, TRACK);
+         y += row.revealedHeight;
+         if (row.revealedHeight == 0 || y <= top || row.y >= bottom) continue;
+         boolean partial = row.revealedHeight < row.fullHeight;
+         if (partial) clip(left - 6, top, clipWidth, Math.min(bottom, y) - top);
+         if (row.group != null) box(left + 1, row.y, 1, row.revealedHeight, 0, TRACK);
          row.render(ui);
+         if (partial) clip(left - 6, top, clipWidth, bottom - top);
       }
       if (visible.isEmpty()) ui.label("No settings", left, top + 20, right - left, MUTED);
       endClip();

@@ -30,6 +30,13 @@ task checkAutoBlock(type: JavaExec, dependsOn: testClasses) {
 }
 check.dependsOn checkAutoBlock
 
+task checkClickGuiMotion(type: JavaExec, dependsOn: testClasses) {
+    workingDir buildDir
+    classpath = sourceSets.test.runtimeClasspath
+    main = 'keystrokesmod.clickgui.ClickGuiMotionCheck'
+}
+check.dependsOn checkClickGuiMotion
+
 minecraft {
     version = '1.8.9-11.15.1.2318-1.8.9'
     runDir = 'run'

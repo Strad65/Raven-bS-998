@@ -55,9 +55,10 @@ final class RavenSkin {
    static void panel(CategoryComponent c, int x, int y, int height, boolean hover) {
       boolean active = c.opened || hover;
       boolean rainbow = active && Gui.rainBowOutlines.isToggled();
+      GuiStyle.softBorder(x - 2, y, WIDTH + 4, height, 0x38202437);
       RenderUtils.drawRoundedGradientOutlinedRectangle(x - 2, y, x + WIDTH + 2, y + height, 10, 0x6E000000,
-         rainbow ? RenderUtils.setAlpha(Utils.getChroma(2, 0L), 0.5) : 0xFF516395,
-         rainbow ? RenderUtils.setAlpha(Utils.getChroma(2, 700L), 0.5) : 0xFF614385);
+         rainbow ? RenderUtils.setAlpha(Utils.getChroma(2, 0L), 0.35) : 0x80516395,
+         rainbow ? RenderUtils.setAlpha(Utils.getChroma(2, 700L), 0.35) : 0x80614385);
       drawItem(c.category, x + 1, y + 4, active);
       FontRenderer font = Minecraft.getMinecraft().fontRendererObj;
       String title = c.category.name();
@@ -85,9 +86,9 @@ final class RavenSkin {
       GlStateManager.popMatrix();
    }
 
-   static void module(Module mod, int x, int y, boolean hover) {
-      if (hover) RenderUtils.drawRoundedRectangle(x, y, x + WIDTH, y + 16, 8, 0x78000000);
-      int color = mod.isEnabled() ? 0xFF189AFF : 0xFFC0C0C0;
+   static void module(Module mod, int x, int y, float hover) {
+      if (hover > 0) RenderUtils.drawRoundedRectangle(x, y, x + WIDTH, y + 16, 8, Math.round(120 * hover) << 24);
+      int color = mod.isEnabled() ? GuiStyle.mix(0xFF189AFF, 0xFF70C3FF, hover) : GuiStyle.mix(0xFFC0C0C0, -1, hover);
       if (mod.script != null && mod.script.error) color = 0xFFFF5050;
       if (mod instanceof ProfileModule && mod.isEnabled() && !((ProfileModule)mod).saved) color = 0xFF72BCFA;
       FontRenderer font = Minecraft.getMinecraft().fontRendererObj;
@@ -118,7 +119,7 @@ final class RavenSkin {
          if (button.isToggled()) color = 0xFF14FF00;
          shadow = false;
       } else if (row instanceof GroupComponent) {
-         text = (((GroupComponent)row).opened ? "[v]  " : "[>]  ") + row.setting.getName();
+         text = (((GroupComponent)row).isOpened() ? "[v]  " : "[>]  ") + row.setting.getName();
          shadow = false;
       } else {
          Color[] gradient = row.setting == null && mod.isHidden() ? Theme.hiddenBind : Theme.descriptor;

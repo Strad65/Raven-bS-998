@@ -23,17 +23,16 @@ float roundedBox(vec2 p, vec2 halfSize) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 8.0;
 }
 
-// A thin luminous rim has a Gaussian profile along its normal after blurring.
-// Reuse the glass distance field for both the sharp lobe and the wider halo.
-vec4 exterior(vec2 p, vec2 halfSize, float distanceToEdge, float light) {
-    float d = max(distanceToEdge, 0.0);
-    vec2 lobes = exp2(vec2(-0.64, -0.072) * (d * d));
-    float intensity = effects.y * (0.76 + 0.34 * light + 0.22 * effects.x);
-    vec3 glow = (0.112 * SKY * lobes.x + 0.075 * MINT * lobes.y) * intensity;
-    float shade = roundedBox(p - vec2(0.0, 1.6), halfSize);
-    float shadow = 0.22 * (1.0 - smoothstep(-1.0, 6.5, shade));
-    // Independent attenuation and emission, composited with ONE, ONE_MINUS_SRC_ALPHA.
-    return vec4(glow, shadow + 0.012 * effects.y * lobes.y);
+// Fade glass and bloom across the same signed distance. The bloom continues
+// beyond the glass, but vanishes before the edge of the padded draw quad.
+vec4 exterior(vec2 p, vec2 halfSize, float dist, float light) {
+    float d = max(dist, 0.0);
+    float falloff = exp2(-0.045 * d * d) * (1.0 - smoothstep(7.0, 10.0, d));
+    float intensity = effects.y * (0.052 + 0.023 * light + 0.012 * effects.x);
+    vec3 glow = mix(MINT, SKY, light) * (falloff * intensity);
+    float shade = roundedBox(p - vec2(0.0, 1.4), halfSize);
+    float shadow = 0.16 * (1.0 - smoothstep(-1.5, mix(4.5, 8.5, effects.y), shade));
+    return vec4(glow, shadow);
 }
 
 void main() {
@@ -41,7 +40,10 @@ void main() {
     vec2 local = vec2(pixel.x, screenSize.y - pixel.y) / unit - bounds.xy;
     vec2 halfSize = bounds.zw * 0.5;
     float dist = roundedBox(local - halfSize, halfSize);
-    float coverage = 1.0 - smoothstep(-0.60, 0.60, dist * unit);
+    // Feather panels in GUI units, independent of physical pixel density.
+    // Keep the smaller search bar crisp.
+    float feather = mix(0.60 / unit, 3.25, effects.y);
+    float coverage = 1.0 - smoothstep(-feather, feather, dist);
     vec2 position = clamp(local / bounds.zw, 0.0, 1.0);
     float light = 1.0 - dot(position, vec2(0.32, 0.68));
     vec4 outside = vec4(0.0);
@@ -65,12 +67,10 @@ void main() {
         opacity = 1.0;
     }
 
-    // Broad skylight, a faint inner bevel and a finer highlight at the glass edge.
-    float bevel = 1.0 - smoothstep(0.0, 3.5, -dist);
-    float rim = smoothstep(-0.52 - 0.50 / unit, -0.52 + 0.50 / unit, dist);
-    float sheen = 0.066 * light * light + 0.052 * bevel * light;
+    // A broad reflection follows the contour instead of a one-pixel outline.
+    float reflection = 1.0 - smoothstep(0.0, 5.0, abs(dist + 0.85));
+    float sheen = 0.066 * light * light + reflection * (0.022 + 0.042 * light + 0.014 * effects.x);
     color = mix(color * (0.965 + 0.035 * light), SKY, sheen);
-    color = mix(color, mix(MINT, SKY, light), rim * (0.105 + 0.23 * light + 0.07 * effects.x));
     float grain = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715)))) - 0.5;
     color += grain * (2.5 / 255.0);
     gl_FragColor = mix(outside, vec4(color * opacity, opacity), coverage);

@@ -23,6 +23,34 @@ public final class GuiStyle {
    ModernSkin modern;
    public int accent = ACCENT;
    private String tooltip;
+   private long previousFrame;
+   private long frameTime;
+
+   void beginFrame(long now) {
+      previousFrame = frameTime;
+      frameTime = now;
+   }
+
+   public long frameTime() {
+      return frameTime;
+   }
+
+   public boolean follows(long lastFrame) {
+      return lastFrame != 0 && previousFrame == lastFrame;
+   }
+
+   /** Interpolate straight ARGB without allocating Color objects for every row. */
+   public static int mix(int from, int to, float amount) {
+      if (amount <= 0) return from;
+      if (amount >= 1) return to;
+      int color = 0;
+      for (int shift = 0; shift <= 24; shift += 8) {
+         int a = (from >>> shift) & 255;
+         int b = (to >>> shift) & 255;
+         color |= Math.round(a + (b - a) * amount) << shift;
+      }
+      return color;
+   }
 
    public GuiStyle(FontRenderer font) {
       this.font = font;
@@ -47,6 +75,38 @@ public final class GuiStyle {
       rect(x, y + 2, w, h - 4, color);
       rect(x + 1, y + h - 2, w - 2, 1, color);
       rect(x + 2, y + h - 1, w - 4, 1, color);
+   }
+
+   /** Feather the classic panels with a single eight-sided strip, without a blur pass. */
+   static void softBorder(int x, int y, int width, int height, int color) {
+      int right = x + width, bottom = y + height;
+      GlStateManager.enableBlend();
+      GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+      GlStateManager.disableTexture2D();
+      GlStateManager.shadeModel(GL11.GL_SMOOTH);
+      GL11.glBegin(GL11.GL_QUAD_STRIP);
+      borderPair(x + 2, y, -2, -6, color);
+      borderPair(right - 2, y, 2, -6, color);
+      borderPair(right, y + 2, 6, -2, color);
+      borderPair(right, bottom - 2, 6, 2, color);
+      borderPair(right - 2, bottom, 2, 6, color);
+      borderPair(x + 2, bottom, -2, 6, color);
+      borderPair(x, bottom - 2, -6, 2, color);
+      borderPair(x, y + 2, -6, -2, color);
+      borderPair(x + 2, y, -2, -6, color);
+      GL11.glEnd();
+      GlStateManager.shadeModel(GL11.GL_FLAT);
+      GlStateManager.color(1, 1, 1, 1);
+      GlStateManager.enableTexture2D();
+      GlStateManager.disableBlend();
+   }
+
+   private static void borderPair(int x, int y, int dx, int dy, int color) {
+      float r = (color >> 16 & 255) / 255f, g = (color >> 8 & 255) / 255f, b = (color & 255) / 255f;
+      GlStateManager.color(r, g, b, 0);
+      GL11.glVertex2i(x + dx, y + dy);
+      GlStateManager.color(r, g, b, (color >>> 24) / 255f);
+      GL11.glVertex2i(x, y);
    }
 
    public void control(int x, int y, int w, int h, int radius, int color) {
@@ -182,7 +242,7 @@ public final class GuiStyle {
       Minecraft.getMinecraft().getTextureManager().bindTexture(ICONS);
       GlStateManager.enableBlend();
       GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-      GlStateManager.color((color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f, 1);
+      GlStateManager.color((color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f, (color >>> 24) / 255f);
       Gui.drawModalRectWithCustomSizedTexture(x, cy - size / 2, raven ? 0 : id * 12, raven ? 12 : 0, size, size, 192, 36);
       GlStateManager.color(1, 1, 1, 1);
       GlStateManager.disableBlend();

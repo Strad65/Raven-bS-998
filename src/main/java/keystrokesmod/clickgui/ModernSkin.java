@@ -37,8 +37,9 @@ final class ModernSkin {
       atlas = new ModernAtlas(scale);
    }
 
-   private void glass(int x, int y, int w, int h, boolean hover, boolean panel) {
+   private void glass(int x, int y, int w, int h, float hover, boolean panel) {
       if (material == null) {
+         if (panel) softBorder(x, y, w, h, 0x56414A4F);
          box(x, y, w, h, 8, 0xF03C4247);
          return;
       }
@@ -48,7 +49,7 @@ final class ModernSkin {
       GlStateManager.bindTexture(backdrop);
       material.init();
       GL20.glUniform4f(boundsLocation, x, y, w, h);
-      GL20.glUniform2f(effectsLocation, hover ? 1f : 0f, panel ? 1f : 0f);
+      GL20.glUniform2f(effectsLocation, hover, panel ? 1f : 0f);
       int margin = panel ? BLOOM_MARGIN : 6;
       ShaderUtils.drawQuads(x - margin, y - margin, w + 2 * margin, h + 2 * margin);
       material.unload();
@@ -83,7 +84,7 @@ final class ModernSkin {
          material.unload();
       }
       boolean brand = !Gui.removeWatermark.isToggled();
-      glass(cx - (brand ? 153 : 76), cy - 11, brand ? 306 : 229, 23, search.isFocused(), false);
+      glass(cx - (brand ? 153 : 76), cy - 11, brand ? 306 : 229, 23, search.isFocused() ? 1 : 0, false);
       if (brand) {
          atlas.text("Raven", cx - 131, cy, BRIGHT, EXTRABOLD);
          box(cx - 77, cy - 6, 0.7f, 12, 0, 0x31FFFFFF);
@@ -140,20 +141,20 @@ final class ModernSkin {
       };
    }
 
-   void panel(CategoryComponent category, int x, int y, int w, int header, int h, boolean hover) {
+   void panel(CategoryComponent category, int x, int y, int w, int header, int h, float hover) {
       glass(x, y, w, h, hover, true);
       atlas.text(category.name, x + 11, y + header / 2, BRIGHT, EXTRABOLD);
       if (h > header + 2) box(x + 11, y + header - 1, w - 22, 0.5f, 0, 0x24FFFFFF);
    }
 
-   void module(GuiStyle ui, Module mod, int x, int y, int w, int h, boolean expanded, boolean hover) {
+   void module(GuiStyle ui, Module mod, int x, int y, int w, int h, boolean expanded, float hover) {
       boolean on = mod.isEnabled();
-      int color = on ? 0xFFD1F2E7 : hover || expanded ? BRIGHT : BODY;
+      int color = mix(on ? 0xFFD1F2E7 : expanded ? BRIGHT : BODY, 0xFFFFFFFF, hover);
       if (mod.script != null && mod.script.error) color = 0xFFFFC2BD;
       if (mod instanceof ProfileModule && on && !((ProfileModule)mod).saved) color = 0xFFF2D6AD;
-      if (hover || expanded || on) {
-         box(x + 5, y + 2, w - 10, h - 4, 5, hover ? 0x26FFFFFF : expanded ? 0x1DFFFFFF : 0x1AC0EBDF);
-      }
+      int base = expanded ? 0x1DFFFFFF : on ? 0x1AC0EBDF : 0x00FFFFFF;
+      int tint = mix(base, 0x29FFFFFF, hover);
+      if ((tint >>> 24) > 0) box(x + 5, y + 2, w - 10, h - 4, 5, tint);
       ui.label(mod.getName(), x + 11, y + h / 2, w - 22, color, on || expanded ? BOLD : SEMIBOLD);
    }
 
