@@ -177,6 +177,14 @@ final class AutoBlockController {
          || this.owner instanceof KillAura && ((KillAura)this.owner).manualBlock.isToggled();
    }
 
+   private boolean takeoverRightClickBlock(boolean right, boolean sword) {
+      return this.rightClickOnly()
+         && right
+         && sword
+         && mc.thePlayer.isUsingItem()
+         && mc.gameSettings.keyBindUseItem.isKeyDown();
+   }
+
    void tick() {
       if (!Utils.nullCheck()) {
          this.onWorldChange();
@@ -224,7 +232,11 @@ final class AutoBlockController {
          }
       } else if (block && !manual && this.cooldownTicks == 0) {
          this.releaseStaleBlock();
-         if (this.mustWaitForRelease()) {
+         // With "Only while right clicking", vanilla has already started using the sword
+         // when the button goes down. Adopt that use for this timed hold instead of
+         // waiting for a release that this controller would otherwise never send.
+         boolean takeover = this.takeoverRightClickBlock(right, sword);
+         if (this.mustWaitForRelease() && !takeover) {
             return;
          }
 
@@ -236,7 +248,9 @@ final class AutoBlockController {
          }
 
          this.holdTicks = hold + random;
-         pressUseItem();
+         if (!takeover) {
+            pressUseItem();
+         }
       }
 
       if (rightClickOnly && right && !sword && this.hadSword) {
