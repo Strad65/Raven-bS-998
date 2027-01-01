@@ -2,76 +2,80 @@
 
 uniform sampler2D backdrop;
 uniform vec2 screenSize;
-uniform vec4 bounds;
 uniform float unit, blurOffset;
-uniform vec2 effects; // hover, bloom
+uniform vec4 bounds; // left, top, width, height in scaled GUI coordinates
+uniform vec4 shape;  // radius, inner stroke opacity, glass, hover
+uniform vec4 fill;
 
-const vec3 SKY = vec3(0.86, 0.96, 1.0);
-const vec3 MINT = vec3(0.68, 0.90, 0.84);
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+const float SATURATION = 1.12;
+const float SHADOW_OFFSET = 2.0;
+const float SHADOW_OPACITY = 0.16;
+const float STROKE = 0.56;
+const float NOISE = 0.008;
 
-// Compress highlights in the scene without losing the hue of the underlying terrain.
-vec3 smokeColor(vec3 scene) {
-    float luma = dot(scene, vec3(0.2126, 0.7152, 0.0722));
-    float saturation = max(max(scene.r, scene.g), scene.b) - min(min(scene.r, scene.g), scene.b);
-    float chroma = 0.82 / (1.0 + 1.35 * saturation * saturation);
-    float light = 0.16 + 0.285 * luma / (0.48 + 0.52 * luma);
-    return mix(vec3(light) + (scene - luma) * chroma, vec3(41.0, 45.0, 51.0) / 255.0, 0.39);
+float roundedBox(vec2 p, vec2 halfSize, float radius) {
+    vec2 d = abs(p) - halfSize + radius;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
 }
 
-float roundedBox(vec2 p, vec2 halfSize) {
-    vec2 q = abs(p) - halfSize + 8.0;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 8.0;
+float coverage(float d) {
+    // One physical pixel of anti-aliasing, independently of the blur radius.
+    return 1.0 - smoothstep(-0.5, 0.5, d * unit);
 }
 
-// Fade glass and bloom across the same signed distance. The bloom continues
-// beyond the glass, but vanishes before the edge of the padded draw quad.
-vec4 exterior(vec2 p, vec2 halfSize, float dist, float light) {
-    float d = max(dist, 0.0);
-    float falloff = exp2(-0.045 * d * d) * (1.0 - smoothstep(7.0, 10.0, d));
-    float intensity = effects.y * (0.052 + 0.023 * light + 0.012 * effects.x);
-    vec3 glow = mix(MINT, SKY, light) * (falloff * intensity);
-    float shade = roundedBox(p - vec2(0.0, 1.4), halfSize);
-    float shadow = 0.16 * (1.0 - smoothstep(-1.5, mix(4.5, 8.5, effects.y), shade));
-    return vec4(glow, shadow);
+vec3 frostedScene(vec2 uv) {
+    vec2 s = vec2(blurOffset) / screenSize;
+    vec3 rgb = texture2D(backdrop, uv + s).rgb + texture2D(backdrop, uv - s).rgb;
+    rgb += texture2D(backdrop, uv + vec2(s.x, -s.y)).rgb;
+    rgb += texture2D(backdrop, uv + vec2(-s.x, s.y)).rgb;
+    rgb *= 0.25;
+    float luma = dot(rgb, LUMA);
+    rgb = mix(vec3(luma), rgb, SATURATION);
+    // Protect text on snow and sky, keeping hue in the midtones.
+    float tint = fill.a + 0.14 * smoothstep(0.51, 0.92, luma);
+    // A small toe keeps the material legible in deep shade.
+    rgb += (1.0 - smoothstep(0.0, 0.34, luma)) * 0.082;
+    return mix(rgb, fill.rgb, tint);
 }
 
 void main() {
     vec2 pixel = gl_FragCoord.xy;
     vec2 local = vec2(pixel.x, screenSize.y - pixel.y) / unit - bounds.xy;
     vec2 halfSize = bounds.zw * 0.5;
-    float dist = roundedBox(local - halfSize, halfSize);
-    // Feather panels in GUI units, independent of physical pixel density.
-    // Keep the smaller search bar crisp.
-    float feather = mix(0.60 / unit, 3.25, effects.y);
-    float coverage = 1.0 - smoothstep(-feather, feather, dist);
-    vec2 position = clamp(local / bounds.zw, 0.0, 1.0);
-    float light = 1.0 - dot(position, vec2(0.32, 0.68));
-    vec4 outside = vec4(0.0);
-    if (coverage < 1.0) {
-        outside = exterior(local - halfSize, halfSize, dist, light);
-        if (coverage <= 0.0) {
-            gl_FragColor = outside;
-            return;
+    vec2 p = local - halfSize;
+    float dist = roundedBox(p, halfSize, shape.x);
+    float mask = coverage(dist);
+    bool glass = shape.z > 0.5;
+    float shadow = 0.0;
+    if (glass && mask < 1.0) {
+        float d = roundedBox(p - vec2(0.0, SHADOW_OFFSET), halfSize, shape.x);
+        shadow = SHADOW_OPACITY * (1.0 - smoothstep(-3.2, 7.5, d));
+    }
+    if (mask <= 0.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, shadow);
+        return;
+    }
+
+    vec3 color = fill.rgb;
+    float opacity = fill.a;
+    float edge = shape.y;
+    if (glass) {
+        float t = clamp(local.y / bounds.w, 0.0, 1.0);
+        if (blurOffset > 0.0) {
+            color = frostedScene(pixel / screenSize);
+            opacity = 1.0;
+        } else {
+            opacity = 0.81;
         }
+        color = mix(color, vec3(1.0), mix(0.045, 0.005, t));
+        float grain = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715)))) - 0.5;
+        color += grain * NOISE;
+        edge = mix(0.20, 0.07, t) + 0.03 * shape.w;
     }
 
-    vec3 color = vec3(0.20, 0.225, 0.25);
-    float opacity = 0.84;
-    if (blurOffset > 0.0) {
-        vec2 uv = pixel / screenSize;
-        vec2 stepUV = vec2(blurOffset) / screenSize;
-        vec3 scene = texture2D(backdrop, uv + stepUV).rgb + texture2D(backdrop, uv - stepUV).rgb;
-        scene += texture2D(backdrop, uv + vec2(stepUV.x, -stepUV.y)).rgb;
-        scene += texture2D(backdrop, uv + vec2(-stepUV.x, stepUV.y)).rgb;
-        color = smokeColor(scene * 0.25);
-        opacity = 1.0;
-    }
-
-    // A broad reflection follows the contour instead of a one-pixel outline.
-    float reflection = 1.0 - smoothstep(0.0, 5.0, abs(dist + 0.85));
-    float sheen = 0.066 * light * light + reflection * (0.022 + 0.042 * light + 0.014 * effects.x);
-    color = mix(color * (0.965 + 0.035 * light), SKY, sheen);
-    float grain = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715)))) - 0.5;
-    color += grain * (2.5 / 255.0);
-    gl_FragColor = mix(outside, vec4(color * opacity, opacity), coverage);
+    // Keep the hairline entirely inside the silhouette. RGB is premultiplied.
+    float stroke = edge * max(0.0, mask - coverage(dist + max(STROKE, 0.9 / unit)));
+    vec4 body = vec4(color * opacity, opacity) * (mask - stroke) + vec4(stroke);
+    gl_FragColor = body + vec4(0.0, 0.0, 0.0, shadow * (1.0 - mask));
 }

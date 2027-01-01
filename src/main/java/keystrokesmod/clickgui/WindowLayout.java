@@ -58,13 +58,17 @@ final class WindowLayout {
       }
 
       void draw(int x, int y, int height) {
-         draw(x, y, height, 0xFF565D7B);
+         draw(x, y, height, 0xFF565D7B, 2);
       }
 
-      void draw(int x, int y, int height, int color) {
+      boolean moving(long now) {
+         return offset != target || (started != 0 && now - started < 440_000_000L);
+      }
+
+      void draw(int x, int y, int height, int color, int width) {
          if (maximum <= 0) return;
          int thumb = Math.max(14, height * height / (height + maximum));
-         GuiStyle.box(x, y + (height - thumb) * offset / maximum, 2, thumb, 1, color);
+         GuiStyle.box(x, y + (height - thumb) * offset / maximum, width, thumb, 1, color);
       }
    }
 }

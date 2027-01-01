@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.List;
 import keystrokesmod.Raven;
 import keystrokesmod.clickgui.GuiStyle;
+import keystrokesmod.clickgui.Frost;
+import keystrokesmod.clickgui.UiTransition;
 import keystrokesmod.module.setting.Setting;
 import keystrokesmod.module.setting.impl.GroupSetting;
 import keystrokesmod.utility.profile.ProfileModule;
@@ -19,6 +21,9 @@ public abstract class Component {
    public boolean interactive = true;
    protected boolean hovered;
    protected int hitHeight;
+   protected float hover;
+   private final UiTransition highlight = new UiTransition(110, 150);
+   private long previousFrame;
 
    protected Component(Setting setting, GroupSetting group) {
       this.setting = setting;
@@ -26,6 +31,10 @@ public abstract class Component {
    }
 
    public void measure(GuiStyle ui, int availableWidth) {}
+
+   protected int indent(GuiStyle ui) {
+      return group == null ? 0 : ui.isModern() ? Frost.GROUP_INDENT : 9;
+   }
 
    /** Keep a stable label height while the value of a narrow control changes. */
    protected static final class Caption {
@@ -58,10 +67,13 @@ public abstract class Component {
 
    public void layout(GuiStyle ui, int left, int top, int right, int rowHeight) {
       hitHeight = rowHeight;
-      x = left + (group == null ? 0 : rowHeight <= 16 ? 4 : 9);
+      x = left + (group != null && rowHeight <= 16 ? 4 : indent(ui));
       width = right - x;
       y = top;
       hovered = interactive && ui.over(x, y, width, hitHeight);
+      if (!ui.follows(previousFrame)) highlight.reset();
+      previousFrame = ui.frameTime();
+      hover = ui.isModern() ? highlight.update(hovered, previousFrame) : hovered ? 1 : 0;
    }
 
    public boolean contains(int mx, int my) {

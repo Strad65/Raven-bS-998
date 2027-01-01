@@ -6,6 +6,7 @@ import keystrokesmod.clickgui.components.impl.BindComponent;
 import keystrokesmod.clickgui.components.impl.CategoryComponent;
 import keystrokesmod.clickgui.components.impl.GroupComponent;
 import keystrokesmod.clickgui.components.impl.SliderComponent;
+import keystrokesmod.clickgui.components.impl.SelectorComponent;
 import keystrokesmod.clickgui.components.impl.StyleComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.client.Gui;
@@ -104,7 +105,11 @@ final class RavenSkin {
       int color = -1;
       boolean shadow = true;
       String text;
-      if (row instanceof SliderComponent) {
+      if (row instanceof SelectorComponent) {
+         SelectorComponent choice = (SelectorComponent)row;
+         String selected = choice.count() == 0 ? "-" : choice.option(choice.index());
+         text = row.setting.getName() + "  §e< " + selected + " >";
+      } else if (row instanceof SliderComponent) {
          SliderComponent slider = (SliderComponent)row;
          SliderSetting setting = (SliderSetting)row.setting;
          double value = setting.getInput();

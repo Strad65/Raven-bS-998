@@ -11,6 +11,7 @@ import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.clickgui.components.impl.BindComponent;
 import keystrokesmod.clickgui.components.impl.CategoryComponent;
 import keystrokesmod.clickgui.components.impl.ModuleComponent;
+import keystrokesmod.clickgui.components.impl.SelectorComponent;
 import keystrokesmod.clickgui.components.impl.SliderComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
@@ -43,11 +44,13 @@ public class ClickGui extends GuiScreen {
    private final List<ModuleComponent> results = new ArrayList<>();
    private final PanelLayout ravenPanels, dropdownPanels, modernPanels;
    private final ModernSkin modernSkin = new ModernSkin();
+   private final ChoiceMenu menu = new ChoiceMenu();
    private PanelLayout activePanels;
    private final Timer opening = new Timer(240);
    private CategoryComponent category;
    private ModuleComponent selected;
    private UiTransition workspaceReveal;
+   private final UiTransition workspaceSwitch = new UiTransition(155, 155);
    private int settingsBottom;
    private SliderComponent slider;
    private BindComponent binding;
@@ -88,9 +91,16 @@ public class ClickGui extends GuiScreen {
       dropdownPanels.resize(width, height);
       modernPanels.resize(width, height);
       updateStyle(true);
-      commandLineInput = new GuiTextField(1, fontRendererObj, 22, height - 100, 150, 20);
-      commandLineInput.setMaxStringLength(256);
-      commandLineSend = new GuiButtonExt(2, 22, height - 70, 150, 20, "Send");
+      commandLineSend = new GuiButtonExt(2, 22, height - 70, 150, 20, "Send") {
+         @Override
+         public void drawButton(Minecraft client, int mx, int my) {
+            if (ui.isModern()) {
+               if (visible) modernSkin.commandButton(ui, xPosition, yPosition, width, height, mx, my);
+            } else {
+               super.drawButton(client, mx, my);
+            }
+         }
+      };
       commandLineSend.visible = CommandLine.opened;
       buttonList.add(commandLineSend);
    }
@@ -111,19 +121,27 @@ public class ClickGui extends GuiScreen {
       slider = null;
       dragging = false;
       workspaceReveal = null;
+      menu.close();
       ui.beginFrame(0);
       activePanels = next;
       ui.pixel = next == dropdownPanels;
       ui.modern = next == modernPanels ? modernSkin : null;
       if (ui.modern != null) modernSkin.prepare(scale);
-      ui.accent = ui.modern != null ? ModernSkin.SAGE : ACCENT;
+      ui.accent = ui.modern != null ? Frost.MINT : ACCENT;
       int searchWidth = next != null ? DropdownSkin.SEARCH_WIDTH : window.panelX - window.listX - 55;
-      search = ui.modern != null ? ui.modern.newSearch(fontRendererObj, searchWidth)
+      search = ui.modern != null ? ui.modern.newTextField(fontRendererObj, 0, Frost.SEARCH_WIDTH - 18)
          : new GuiTextField(0, fontRendererObj, 0, 0, searchWidth, 10);
       search.setEnableBackgroundDrawing(false);
       search.setMaxStringLength(64);
       search.setTextColor(TEXT);
       search.setText(query);
+
+      String command = commandLineInput == null ? "" : commandLineInput.getText();
+      commandLineInput = ui.isModern() ? modernSkin.newTextField(fontRendererObj, 1, 134)
+         : new GuiTextField(1, fontRendererObj, 22, height - 100, 150, 20);
+      commandLineInput.setEnableBackgroundDrawing(!ui.isModern());
+      commandLineInput.setMaxStringLength(256);
+      commandLineInput.setText(command);
    }
 
    public JsonObject saveDropdown() {
@@ -171,7 +189,7 @@ public class ClickGui extends GuiScreen {
          BlurUtils.blurEnd(2, progress * (float)(3 * (blur + 35) / 100));
       }
       if (Gui.darkBackground.isToggled()) {
-         if (activePanels == modernPanels) drawRect(0, 0, width, height, ((int)(82 * progress) << 24) | 0x090D10);
+         if (activePanels == modernPanels) drawRect(0, 0, width, height, Frost.alpha(Frost.DIM, progress));
          else if (activePanels == ravenPanels) drawRect(0, 0, width, height, (int)(178 * progress) << 24);
          else drawGradientRect(0, 0, width, height, ((int)(136 * progress) << 24) | 0x080A19, ((int)(185 * progress) << 24) | 0x080916);
       }
@@ -203,6 +221,7 @@ public class ClickGui extends GuiScreen {
       settingsScroll.reset();
       workspaceReveal = null;
       selected = module;
+      workspaceSwitch.snap(selected != null && selected.mod.isEnabled());
    }
 
    private void showCategory(CategoryComponent next) {
@@ -223,7 +242,7 @@ public class ClickGui extends GuiScreen {
          window.offsetY = my - dragY;
          window.place(width, height, categories.size(), Gui.limitToScreen.isToggled());
       }
-      ui.mouseX = mx < commandWidth ? -10000 : mx;
+      ui.mouseX = mx < commandWidth || menu.open() ? -10000 : mx;
       ui.mouseY = my;
       if (slider != null && slider.setting.visible) slider.drag(mx, activePanels == ravenPanels);
       // The player preview writes depth even where the window overlaps it.
@@ -237,6 +256,10 @@ public class ClickGui extends GuiScreen {
          drawCategories();
          drawModules();
          drawPanel();
+      }
+      if (menu.open()) {
+         ui.mouseX = mx < commandWidth ? -10000 : mx;
+         menu.draw(ui);
       }
       ui.tooltip(width, height);
       drawCommandLine(mx, my, ticks);
@@ -352,7 +375,10 @@ public class ClickGui extends GuiScreen {
       int titleWidth = right - x - pad - (mod.canBeEnabled() ? 56 : 30);
       String title = "§l" + mod.getName();
       ui.label(ui.width(title) <= titleWidth ? title : mod.getName(), x + pad, cy, titleWidth, TEXT);
-      if (mod.canBeEnabled()) ui.toggle(right - 32, cy, mod.isEnabled(), ui.over(right - 55, cy - 10, 26, 20));
+      if (mod.canBeEnabled()) {
+         float progress = workspaceSwitch.update(mod.isEnabled(), ui.frameTime());
+         ui.toggle(right - 32, cy, progress, ui.over(right - 55, cy - 10, 26, 20) ? 1 : 0);
+      }
       int top = window.top + 3, bottom = window.bottom - 3;
       int h = bottom - top;
       int content = selected.measureSettings(ui, right - x - 2 * pad);
@@ -371,6 +397,11 @@ public class ClickGui extends GuiScreen {
 
    @Override
    public void mouseClicked(int mx, int my, int button) throws IOException {
+      if (menu.open()) {
+         if (mx < commandWidth) menu.close();
+         else menu.click(mx, my, button);
+         return;
+      }
       if (binding != null && button > 1) {
          binding.bind(button + 1000);
          binding = null;
@@ -387,6 +418,9 @@ public class ClickGui extends GuiScreen {
             return;
          }
          commandLineInput.mouseClicked(mx, my, button);
+         if (ui.isModern() && contains(mx, my, commandWidth - 178, height - 100, 150, 20)) {
+            commandLineInput.setFocused(true);
+         }
          super.mouseClicked(mx, my, button);
          return;
       }
@@ -443,7 +477,10 @@ public class ClickGui extends GuiScreen {
 
    private void clickSetting(Component row, int mx, int my, int button) {
       if (row == null || !row.contains(mx, my)) return;
-      if (row instanceof SliderComponent && button == 0) {
+      if (ui.isModern() && row instanceof SelectorComponent) {
+         SelectorComponent choice = (SelectorComponent)row;
+         if (choice.activate(mx, my, button)) menu.show(ui, choice, width, height);
+      } else if (row instanceof SliderComponent && button == 0) {
          slider = (SliderComponent)row;
          slider.drag(mx, activePanels == ravenPanels);
       } else {
@@ -454,8 +491,8 @@ public class ClickGui extends GuiScreen {
 
    @Override
    public void mouseReleased(int mx, int my, int button) {
+      if (activePanels != null) activePanels.releaseButton(button);
       if (button == 0) {
-         if (activePanels != null) activePanels.release(true);
          dragging = false;
          slider = null;
       }
@@ -467,6 +504,10 @@ public class ClickGui extends GuiScreen {
       super.handleMouseInput();
       int wheel = Mouse.getEventDWheel();
       if (wheel == 0) return;
+      if (menu.open()) {
+         menu.scroll(wheel);
+         return;
+      }
       if (binding != null) {
          binding.bind(wheel > 0 ? 1069 : 1070);
          binding = null;
@@ -492,6 +533,10 @@ public class ClickGui extends GuiScreen {
 
    @Override
    public void keyTyped(char ch, int key) {
+      if (menu.open()) {
+         if (key == Keyboard.KEY_ESCAPE) menu.close();
+         return;
+      }
       if (binding != null) {
          binding.bind(key);
          binding = null;
@@ -529,12 +574,19 @@ public class ClickGui extends GuiScreen {
          return;
       }
       commandLineSend.visible = true;
-      drawRect(0, 0, commandWidth, height, 0xFB121523);
-      drawRect(commandWidth - 1, 0, commandWidth, height, TRACK);
+      commandLineSend.xPosition = commandWidth - 178;
+      if (ui.isModern()) {
+         modernSkin.commandPanel(commandWidth, height, commandLineInput, mx, my);
+      } else {
+         drawRect(0, 0, commandWidth, height, 0xFB121523);
+         drawRect(commandWidth - 1, 0, commandWidth, height, TRACK);
+         commandLineInput.xPosition = commandLineSend.xPosition;
+      }
       Commands.rc(fontRendererObj, height, commandWidth, scale);
-      box(commandWidth - 24, 4, 20, 20, 4, HOVER);
-      icon(CLOSE, commandWidth - 20, 14, TEXT);
-      commandLineInput.xPosition = commandLineSend.xPosition = commandWidth - 178;
+      if (!ui.isModern()) {
+         box(commandWidth - 24, 4, 20, 20, 4, HOVER);
+         icon(CLOSE, commandWidth - 20, 14, TEXT);
+      }
       commandLineInput.drawTextBox();
       super.drawScreen(mx, my, ticks);
    }
@@ -553,6 +605,7 @@ public class ClickGui extends GuiScreen {
 
    @Override
    public void onGuiClosed() {
+      menu.close();
       if (activePanels != null) activePanels.release(false);
       cancelBind();
       dragging = false;

@@ -2,6 +2,7 @@ package keystrokesmod.clickgui;
 
 import java.util.ArrayList;
 import java.util.List;
+import keystrokesmod.clickgui.Frost.Type;
 import keystrokesmod.utility.RenderUtils;
 import keystrokesmod.utility.shader.RoundedUtils;
 import net.minecraft.client.Minecraft;
@@ -110,12 +111,22 @@ public final class GuiStyle {
    }
 
    public void control(int x, int y, int w, int h, int radius, int color) {
-      if (modern != null) {
-         if (color == ACTIVE || color == TRACK || color == PURPLE) color = 0x29FFFFFF;
-         else if (color == HOVER || color == LINE) color = 0x15FFFFFF;
-      }
       if (pixel) cut(x, y, w, h, color);
       else box(x, y, w, h, radius, color);
+   }
+
+   public void field(int x, int cy, int w, float hover, boolean active) {
+      int fill = active ? Frost.ENABLED : mix(Frost.FIELD, Frost.FIELD_HOVER, hover);
+      modern.paint.surface(x, cy - Frost.FIELD_HEIGHT / 2f, w, Frost.FIELD_HEIGHT, Frost.CONTROL_RADIUS,
+         fill, Frost.FIELD_STROKE + 0.07f * hover);
+   }
+
+   public void surface(float x, float y, float w, float h, float radius, int color, float stroke) {
+      modern.paint.surface(x, y, w, h, radius, color, stroke);
+   }
+
+   public void chevron(int cx, int cy, int color, float degrees) {
+      modern.atlas.chevron(cx, cy, color, degrees);
    }
 
    public static void box(float x, float y, float w, float h, float radius, int color) {
@@ -132,8 +143,16 @@ public final class GuiStyle {
    }
 
    public int width(String text) {
-      if (modern != null && ModernAtlas.supports(text)) return modern.atlas.width(text, ModernAtlas.SEMIBOLD);
+      return width(text, Type.LABEL);
+   }
+
+   public int width(String text, Type type) {
+      if (modern != null && ModernAtlas.supports(text)) return modern.atlas.width(text, type);
       return font.getStringWidth(text);
+   }
+
+   public int labelColor(float hover) {
+      return isModern() ? mix(Frost.BODY, Frost.PRIMARY, hover) : mix(LABEL, TEXT, hover);
    }
 
    public int fontScale() {
@@ -141,10 +160,14 @@ public final class GuiStyle {
    }
 
    public List<String> wrap(String text, int availableWidth) {
+      return wrap(text, availableWidth, Type.LABEL);
+   }
+
+   public List<String> wrap(String text, int availableWidth, Type type) {
       if (modern == null || !ModernAtlas.supports(text)) return font.listFormattedStringToWidth(text, availableWidth);
       List<String> lines = new ArrayList<>();
-      while (width(text) > availableWidth) {
-         int end = Math.max(1, modern.atlas.trim(text, availableWidth, ModernAtlas.SEMIBOLD).length());
+      while (width(text, type) > availableWidth) {
+         int end = Math.max(1, modern.atlas.trim(text, availableWidth, type).length());
          int space = text.lastIndexOf(' ', end);
          if (space > 0) end = space;
          lines.add(text.substring(0, end));
@@ -159,10 +182,10 @@ public final class GuiStyle {
    }
 
    public void label(String text, int x, int centerY, int maxWidth, int color) {
-      label(text, x, centerY, maxWidth, color, ModernAtlas.SEMIBOLD);
+      label(text, x, centerY, maxWidth, color, Type.LABEL);
    }
 
-   void label(String text, int x, int centerY, int maxWidth, int color, int weight) {
+   public void label(String text, int x, int centerY, int maxWidth, int color, Type weight) {
       if (maxWidth <= 0) return;
       boolean smooth = modern != null && ModernAtlas.supports(text);
       if ((smooth ? modern.atlas.width(text, weight) : font.getStringWidth(text)) > maxWidth) {
@@ -171,8 +194,8 @@ public final class GuiStyle {
          text = (smooth ? modern.atlas.trim(text, remaining, weight) : font.trimStringToWidth(text, remaining)) + "...";
       }
       if (smooth) {
-         if (color == LABEL) color = ModernSkin.BODY;
-         if (color == MUTED) color = ModernSkin.QUIET;
+         if (color == LABEL) color = Frost.BODY;
+         if (color == MUTED) color = Frost.MUTED;
          modern.atlas.text(text, x, centerY, color, weight);
       } else {
          font.drawString(text, x, centerY - 4, color, false);
@@ -184,8 +207,11 @@ public final class GuiStyle {
       int w = Math.min(width(tooltip) + 14, screenWidth - 4);
       int x = Math.max(2, Math.min(mouseX + 8, screenWidth - w - 2));
       int y = mouseY + 30 < screenHeight ? mouseY + 10 : mouseY - 26;
-      box(x, y, w, 18, 4, modern != null ? 0xFF596163 : 0xFF454967);
-      box(x + 1, y + 1, w - 2, 16, 3, modern != null ? 0xFF1F2528 : 0xFF151725);
+      if (modern != null) modern.paint.glass(x, y, w, 18, Frost.CONTROL_RADIUS, 0);
+      else {
+         box(x, y, w, 18, 4, 0xFF454967);
+         box(x + 1, y + 1, w - 2, 16, 3, 0xFF151725);
+      }
       label(tooltip, x + 7, y + 9, w - 12, TEXT);
       tooltip = null;
    }
@@ -194,15 +220,10 @@ public final class GuiStyle {
       if (modern == null) icon(id, x, cy, accent);
    }
 
-   public boolean drawOption(String name, int x, int cy, int width, boolean selected, boolean hover) {
-      if (modern == null) return false;
-      modern.option(this, name, x, cy, width, selected, hover);
-      return true;
-   }
-
-   public void slider(int x, int y, int width, int fill, boolean hover) {
+   public void slider(int x, int y, int width, int fill, float level) {
+      boolean hover = level > 0;
       if (modern != null) {
-         ModernSkin.slider(x, y + 18, width, fill, hover);
+         modern.slider(x, y + 18, width, fill, level);
       } else if (pixel) {
          rect(x, y + 17, width, 3, TRACK);
          rect(x, y + 17, fill + 3, 3, accent);
@@ -215,24 +236,26 @@ public final class GuiStyle {
       }
    }
 
-   public void toggle(int right, int cy, boolean on, boolean hover) {
+   public void toggle(int right, int cy, float progress, float level) {
+      boolean hover = level > 0;
       if (modern != null) {
-         ModernSkin.toggle(right, cy, on, hover);
+         modern.toggle(right, cy, progress, level);
          return;
       }
       if (pixel) {
-         rect(right - 10, cy - 5, 10, 10, on ? accent : hover ? LABEL : TRACK);
+         rect(right - 10, cy - 5, 10, 10, mix(hover ? LABEL : TRACK, accent, progress));
          rect(right - 9, cy - 4, 8, 8, 0xFF101521);
-         if (on) {
-            rect(right - 8, cy - 1, 2, 2, accent);
-            rect(right - 6, cy + 1, 2, 2, accent);
-            rect(right - 4, cy - 1, 2, 2, accent);
-            rect(right - 3, cy - 3, 2, 2, accent);
+         if (progress > 0) {
+            int check = Frost.alpha(accent, progress);
+            rect(right - 8, cy - 1, 2, 2, check);
+            rect(right - 6, cy + 1, 2, 2, check);
+            rect(right - 4, cy - 1, 2, 2, check);
+            rect(right - 3, cy - 3, 2, 2, check);
          }
          return;
       }
-      box(right - 20, cy - 5, 20, 10, 5, on ? (hover ? ACCENT : PURPLE) : (hover ? 0xFF535B77 : TRACK));
-      box(right - (on ? 8 : 18), cy - 3, 6, 6, 3, on ? TEXT : LABEL);
+      box(right - 20, cy - 5, 20, 10, 5, mix(hover ? 0xFF535B77 : TRACK, hover ? ACCENT : PURPLE, progress));
+      box(right - 18 + 10 * progress, cy - 3, 6, 6, 3, mix(LABEL, TEXT, progress));
    }
 
    public static void icon(int id, int x, int cy, int color) {

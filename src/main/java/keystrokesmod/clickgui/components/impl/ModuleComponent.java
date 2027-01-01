@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import keystrokesmod.clickgui.Frost;
 import keystrokesmod.clickgui.GuiStyle;
 import keystrokesmod.clickgui.UiTransition;
 import keystrokesmod.clickgui.components.Component;
@@ -22,9 +23,11 @@ public class ModuleComponent {
    public final Module mod;
    public final BindComponent bind;
    private final List<Component> settings = new ArrayList<>();
+   private final List<Component> classicStyles = new ArrayList<>();
    private final Map<GroupSetting, GroupComponent> groups = new HashMap<>();
    private final List<Component> visible = new ArrayList<>();
    private final UiTransition highlight = new UiTransition(135, 185);
+   private final UiTransition pressed = new UiTransition(60, 120);
    private long lastFrame;
 
    public ModuleComponent(Module mod) {
@@ -32,11 +35,13 @@ public class ModuleComponent {
       bind = new BindComponent(mod, null);
       for (Setting setting : mod.getSettings()) {
          if (setting == ClickGUI.style) {
-            settings.add(new DescriptionComponent(new DescriptionSetting(setting.getName())));
-            for (int i = 0; i < ClickGUI.style.getOptions().length; i++) settings.add(new StyleComponent(i));
-            continue;
+            classicStyles.add(new DescriptionComponent(new DescriptionSetting(setting.getName())));
+            for (int i = 0; i < ClickGUI.style.getOptions().length; i++) classicStyles.add(new StyleComponent(i));
          }
-         if (setting instanceof SliderSetting) settings.add(new SliderComponent(mod, (SliderSetting)setting));
+         if (setting instanceof SliderSetting) {
+            SliderSetting slider = (SliderSetting)setting;
+            settings.add(slider.isString ? new SelectorComponent(slider) : new SliderComponent(mod, slider));
+         }
          if (setting instanceof ButtonSetting) settings.add(new ButtonComponent(mod, (ButtonSetting)setting));
          if (setting instanceof DescriptionSetting) settings.add(new DescriptionComponent((DescriptionSetting)setting));
          if (setting instanceof KeySetting) settings.add(new BindComponent(mod, (KeySetting)setting));
@@ -50,9 +55,16 @@ public class ModuleComponent {
 
    public float hover(GuiStyle ui, boolean over) {
       // Hidden or filtered rows must not flash a stale highlight when they reappear.
-      if (!ui.follows(lastFrame)) highlight.reset();
+      if (!ui.follows(lastFrame)) {
+         highlight.reset();
+         pressed.reset();
+      }
       lastFrame = ui.frameTime();
       return highlight.update(over, lastFrame);
+   }
+
+   public float press(GuiStyle ui, boolean down) {
+      return pressed.update(down, ui.frameTime());
    }
 
    public void drawRow(GuiStyle ui, int x, int cy, int width, boolean selected, boolean over) {
@@ -78,11 +90,19 @@ public class ModuleComponent {
       visible.clear();
       for (GroupComponent group : groups.values()) group.childHeight = 0;
       for (Component row : settings) {
+         if (row.setting == ClickGUI.style && !ui.isModern()) {
+            for (Component item : classicStyles) {
+               item.measure(ui, width);
+               item.fullHeight = raven ? (item instanceof StyleComponent ? 16 : 12) : item.height;
+               visible.add(item);
+            }
+            continue;
+         }
          GroupComponent group = groups.get(row.group);
          if (!row.setting.visible || (group != null && !group.setting.visible)) continue;
          row.measure(ui, width);
-         row.fullHeight = row.height + (ui.isModern() ? 6 : 0);
-         if (raven) row.fullHeight = row instanceof SliderComponent || row instanceof StyleComponent ? 16 : 12;
+         row.fullHeight = row.height + (ui.isModern() ? Frost.SETTING_GAP : 0);
+         if (raven) row.fullHeight = row instanceof SliderComponent || row instanceof SelectorComponent ? 16 : 12;
          if (group != null) group.childHeight += row.fullHeight;
          visible.add(row);
       }

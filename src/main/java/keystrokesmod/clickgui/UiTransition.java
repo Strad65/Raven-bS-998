@@ -21,8 +21,12 @@ public final class UiTransition {
    }
 
    public void reset() {
-      start = 0;
-      active = false;
+      snap(false);
+   }
+
+   public void snap(boolean value) {
+      active = value;
+      start = value ? 1 : 0;
    }
 
    public float update(boolean target, long now) {

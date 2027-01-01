@@ -3,32 +3,21 @@ package keystrokesmod.clickgui;
 import keystrokesmod.clickgui.components.impl.CategoryComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.client.Gui;
-import keystrokesmod.module.impl.render.ClickGUI;
-import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.profile.ProfileModule;
-import keystrokesmod.utility.shader.HudBlur;
-import keystrokesmod.utility.shader.ShaderUtils;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiTextField;
-import net.minecraft.client.renderer.GlStateManager;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL20;
 
-import static keystrokesmod.clickgui.GuiStyle.*;
-import static keystrokesmod.clickgui.ModernAtlas.*;
+import static keystrokesmod.clickgui.Frost.*;
+import static keystrokesmod.clickgui.GuiStyle.clip;
+import static keystrokesmod.clickgui.GuiStyle.endClip;
+import static keystrokesmod.clickgui.GuiStyle.mix;
+import static keystrokesmod.clickgui.GuiStyle.rect;
 
-/** Graphite glass, with a single muted tint reserved for active controls. */
 final class ModernSkin {
-   static final int BRIGHT = 0xFFF3F5F5, BODY = 0xFFE2E6E8, QUIET = 0xFFC6CDD1;
-   static final int SAGE = 0xFFB3D3C9;
-   // Covers the Gaussian tail without shading the rest of the screen.
-   private static final int BLOOM_MARGIN = 10;
-   private final HudBlur blur = new HudBlur();
-   private ShaderUtils material;
-   private int boundsLocation, effectsLocation;
-   private boolean unavailable;
-   private int backdrop;
+   final FrostRenderer paint = new FrostRenderer();
+   private final UiTransition focus = new UiTransition(120, 170);
+   private final UiTransition commandHover = new UiTransition(120, 165);
+   private final UiTransition resetHover = new UiTransition(120, 165);
    ModernAtlas atlas;
 
    void prepare(int scale) {
@@ -37,74 +26,51 @@ final class ModernSkin {
       atlas = new ModernAtlas(scale);
    }
 
-   private void glass(int x, int y, int w, int h, float hover, boolean panel) {
-      if (material == null) {
-         if (panel) softBorder(x, y, w, h, 0x56414A4F);
-         box(x, y, w, h, 8, 0xF03C4247);
-         return;
-      }
-      GlStateManager.enableBlend();
-      // Premultiplied glass and additive rim light share a single draw.
-      GlStateManager.blendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-      GlStateManager.bindTexture(backdrop);
-      material.init();
-      GL20.glUniform4f(boundsLocation, x, y, w, h);
-      GL20.glUniform2f(effectsLocation, hover, panel ? 1f : 0f);
-      int margin = panel ? BLOOM_MARGIN : 6;
-      ShaderUtils.drawQuads(x - margin, y - margin, w + 2 * margin, h + 2 * margin);
-      material.unload();
-      GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-      GlStateManager.disableBlend();
-   }
-
    void begin(GuiStyle ui, GuiTextField search, int cx, int cy) {
-      // Capture before drawing any text. Overlapping panels sample the same clean scene.
-      // A radius of 6 preserves the original two-pass Kawase offset of 0.6 GUI units.
-      float blurOffset = (float)ClickGUI.dropdownBlurRadius.getInput() * 0.1f * atlas.scale;
-      if (!unavailable && material == null) {
-         try {
-            material = new ShaderUtils("keystrokesmod:shaders/clickgui_glass.fsh");
-            boundsLocation = GL20.glGetUniformLocation(material.programID, "bounds");
-            effectsLocation = GL20.glGetUniformLocation(material.programID, "effects");
-         } catch (RuntimeException | LinkageError e) {
-            material = null;
-            unavailable = true;
-            Utils.log.warn("Could not initialize ClickGUI glass", e);
-         }
-      }
-      if (material != null) {
-         // Only geometry and hover state vary between panels.
-         Minecraft mc = Minecraft.getMinecraft();
-         backdrop = blurOffset > 0 ? blur.capture(mc, blurOffset) : 0;
-         material.init();
-         material.setUniformi("backdrop", 0);
-         material.setUniformf("screenSize", mc.displayWidth, mc.displayHeight);
-         material.setUniformf("unit", atlas.scale);
-         material.setUniformf("blurOffset", backdrop == 0 ? 0f : blurOffset);
-         material.unload();
-      }
+      paint.begin(atlas.scale);
       boolean brand = !Gui.removeWatermark.isToggled();
-      glass(cx - (brand ? 153 : 76), cy - 11, brand ? 306 : 229, 23, search.isFocused() ? 1 : 0, false);
+      int left = cx - SEARCH_WIDTH / 2, right = left + SEARCH_WIDTH;
+      int x = left - (brand ? SIDE_WIDTH : 5);
+      int top = cy - TOOLBAR_HEIGHT / 2;
+      float active = focus.update(search.isFocused(), ui.frameTime());
+      paint.glass(x, top, right + SIDE_WIDTH - x, TOOLBAR_HEIGHT, PANEL_RADIUS, active);
       if (brand) {
-         atlas.text("Raven", cx - 131, cy, BRIGHT, EXTRABOLD);
-         box(cx - 77, cy - 6, 0.7f, 12, 0, 0x31FFFFFF);
+         String name = "Raven";
+         atlas.text(name, x + (SIDE_WIDTH - atlas.width(name, Type.TITLE)) / 2, cy, PRIMARY, Type.TITLE);
       }
-      search.xPosition = cx - 61;
+      paint.surface(left, top + 4, SEARCH_WIDTH, TOOLBAR_HEIGHT - 8, CONTROL_RADIUS,
+         mix(FIELD, Frost.FIELD_HOVER, active), INNER_STROKE + 0.13f * active);
+      search.xPosition = left + 9;
       search.yPosition = cy - 4;
       if (!search.isFocused() && search.getText().isEmpty()) {
-         atlas.text("Search", cx - 61, cy, BODY, SEMIBOLD);
-         atlas.text("Ctrl F", cx + 36, cy, QUIET, SEMIBOLD);
+         atlas.text("Search modules", left + 9, cy, BODY, Type.LABEL);
+         atlas.text("Ctrl F", right - 9 - atlas.width("Ctrl F", Type.DESCRIPTION), cy, MUTED, Type.DESCRIPTION);
       } else {
          search.drawTextBox();
       }
-      box(cx + 76, cy - 6, 0.7f, 12, 0, 0x31FFFFFF);
-      int tint = ui.over(cx + 76, cy - 11, 77, 23) ? BRIGHT : BODY;
-      atlas.text("Reset", cx + 101, cy, tint, BOLD);
+      float hovered = resetHover.update(ui.over(right, top, SIDE_WIDTH, TOOLBAR_HEIGHT), ui.frameTime());
+      if (hovered > 0) paint.surface(right + 5, top + 4, SIDE_WIDTH - 10, TOOLBAR_HEIGHT - 8, CONTROL_RADIUS, alpha(HOVER, hovered), 0);
+      String reset = "Reset layout";
+      atlas.text(reset, right + (SIDE_WIDTH - atlas.width(reset, Type.LABEL)) / 2, cy, mix(BODY, PRIMARY, hovered), Type.LABEL);
    }
 
-   // Leave editing, clipboard handling and Unicode input to Minecraft's text field.
-   GuiTextField newSearch(FontRenderer font, int width) {
-      return new GuiTextField(0, font, 0, 0, width, 10) {
+   void commandPanel(int right, int height, GuiTextField input, int mx, int my) {
+      paint.glass(right - 200, 0, 200, height, PANEL_RADIUS, 0);
+      paint.surface(right - 178, height - 100, 150, 20, CONTROL_RADIUS, FIELD, input.isFocused() ? 0.25f : FIELD_STROKE);
+      input.xPosition = right - 170;
+      input.yPosition = height - 94;
+      int color = GuiStyle.contains(mx, my, right - 24, 4, 20, 20) ? PRIMARY : MUTED;
+      atlas.text("x", right - 16, 14, color, Type.MODULE);
+   }
+
+   void commandButton(GuiStyle ui, int x, int y, int width, int height, int mx, int my) {
+      float hover = commandHover.update(GuiStyle.contains(mx, my, x, y, width, height), ui.frameTime());
+      paint.surface(x, y, width, height, CONTROL_RADIUS, mix(ENABLED, alpha(MINT, 0.24f), hover), FIELD_STROKE);
+      atlas.text("Send", x + (width - atlas.width("Send", Type.VALUE)) / 2, y + height / 2, MINT, Type.VALUE);
+   }
+
+   GuiTextField newTextField(FontRenderer font, int id, int fieldWidth) {
+      return new GuiTextField(id, font, 0, 0, fieldWidth, 10) {
          private int scroll;
 
          @Override
@@ -114,64 +80,77 @@ final class ModernSkin {
                super.drawTextBox();
                return;
             }
-            int cursor = atlas.width(text.substring(0, getCursorPosition()), SEMIBOLD);
-            int end = atlas.width(text.substring(0, getSelectionEnd()), SEMIBOLD);
-            scroll = Math.max(0, Math.min(scroll, atlas.width(text, SEMIBOLD) - width + 1));
+            int cursor = atlas.width(text.substring(0, getCursorPosition()), Type.LABEL);
+            int end = atlas.width(text.substring(0, getSelectionEnd()), Type.LABEL);
+            scroll = Math.max(0, Math.min(scroll, atlas.width(text, Type.LABEL) - width + 1));
             scroll = Math.max(end - width + 1, Math.min(scroll, end));
             int x = xPosition - scroll;
             clip(xPosition, yPosition - 3, width, 15);
             if (cursor != end && isFocused()) {
-               rect(x + Math.min(cursor, end), yPosition - 2, Math.abs(cursor - end), 12, 0x60B3D3C9);
+               rect(x + Math.min(cursor, end), yPosition - 2, Math.abs(cursor - end), 12, alpha(MINT, 0.32f));
             }
-            atlas.text(text, x, yPosition + 4, BRIGHT, SEMIBOLD);
+            atlas.text(text, x, yPosition + 4, PRIMARY, Type.LABEL);
             if (isFocused() && System.currentTimeMillis() % 1000 < 570) {
-               rect(x + end, yPosition - 1, 1, 11, SAGE);
+               rect(x + end, yPosition - 1, 1, 11, MINT);
             }
             endClip();
          }
 
          @Override
          public void mouseClicked(int mx, int my, int button) {
-            if (!ModernAtlas.supports(getText())) {
-               super.mouseClicked(mx, my, button);
-            } else if (button == 0) {
-               setCursorPosition(atlas.trim(getText(), mx - xPosition + scroll + 2, SEMIBOLD).length());
-            }
+            if (!ModernAtlas.supports(getText())) super.mouseClicked(mx, my, button);
+            else if (button == 0) setCursorPosition(atlas.trim(getText(), mx - xPosition + scroll + 2, Type.LABEL).length());
          }
       };
    }
 
-   void panel(CategoryComponent category, int x, int y, int w, int header, int h, float hover) {
-      glass(x, y, w, h, hover, true);
-      atlas.text(category.name, x + 11, y + header / 2, BRIGHT, EXTRABOLD);
-      if (h > header + 2) box(x + 11, y + header - 1, w - 22, 0.5f, 0, 0x24FFFFFF);
+   void panel(CategoryComponent category, int x, int y, int w, int header, int h, float hover, float expansion) {
+      paint.glass(x, y, w, h, PANEL_RADIUS, hover);
+      int cy = y + header / 2;
+      atlas.text(category.name, x + MODULE_X, cy, PRIMARY, Type.TITLE);
+      atlas.chevron(x + w - MODULE_X - 2, cy, mix(MUTED, PRIMARY, hover), expansion * 90);
    }
 
-   void module(GuiStyle ui, Module mod, int x, int y, int w, int h, boolean expanded, float hover) {
+   void moduleContainer(int x, int y, int w, int h, float expansion) {
+      paint.surface(x + INSET, y + 1, w - 2 * INSET, h - 3, MODULE_RADIUS, alpha(EXPANDED, expansion), INNER_STROKE * expansion);
+   }
+
+   void module(GuiStyle ui, Module mod, int x, int y, int w, int h, float expansion, float hover, float press) {
       boolean on = mod.isEnabled();
-      int color = mix(on ? 0xFFD1F2E7 : expanded ? BRIGHT : BODY, 0xFFFFFFFF, hover);
-      if (mod.script != null && mod.script.error) color = 0xFFFFC2BD;
-      if (mod instanceof ProfileModule && on && !((ProfileModule)mod).saved) color = 0xFFF2D6AD;
-      int base = expanded ? 0x1DFFFFFF : on ? 0x1AC0EBDF : 0x00FFFFFF;
-      int tint = mix(base, 0x29FFFFFF, hover);
-      if ((tint >>> 24) > 0) box(x + 5, y + 2, w - 10, h - 4, 5, tint);
-      ui.label(mod.getName(), x + 11, y + h / 2, w - 22, color, on || expanded ? BOLD : SEMIBOLD);
+      int color = on ? MINT : mix(BODY, PRIMARY, Math.max(hover, expansion));
+      if (mod.script != null && mod.script.error) color = ERROR;
+      if (mod instanceof ProfileModule && on && !((ProfileModule)mod).saved) color = UNSAVED;
+      int left = x + INSET + 1, width = w - 2 * (INSET + 1);
+      if (on) paint.surface(left, y + 2, width, h - 4, MODULE_RADIUS - 1, ENABLED, 0);
+      if (hover > 0 || press > 0) {
+         int tint = mix(alpha(HOVER, hover), PRESSED, press);
+         paint.surface(left, y + 2, width, h - 4, MODULE_RADIUS - 1, tint, 0);
+      }
+      boolean expandable = mod.canBeEnabled() || !mod.getSettings().isEmpty();
+      ui.label(mod.getName(), x + MODULE_X, y + h / 2, w - 2 * MODULE_X - (expandable ? CHEVRON_WIDTH : 0), color, Type.MODULE);
+      if (expandable) atlas.chevron(x + w - MODULE_X - 2, y + h / 2, mix(MUTED, PRIMARY, hover), 90 * expansion);
    }
 
-   void option(GuiStyle ui, String name, int x, int cy, int w, boolean selected, boolean hovered) {
-      if (selected || hovered) box(x - 4, cy - 10, w + 8, 20, 5, selected ? 0x25C9E7E0 : 0x13FFFFFF);
-      ui.label(name, x + 3, cy, w - 6, selected ? 0xFFD1F2E7 : hovered ? BRIGHT : BODY, selected ? EXTRABOLD : SEMIBOLD);
+   void slider(int x, int cy, int width, int fill, float hover) {
+      float thumb = 6.5f + 0.8f * hover;
+      float cx = x + SLIDER_INSET + fill;
+      paint.surface(x, cy - 1.25f, width, 2.5f, 1.25f, TRACK, 0);
+      if (fill > 0) {
+         float length = fill == width - 2 * SLIDER_INSET ? width : cx - x;
+         paint.surface(x, cy - 1.25f, length, 2.5f, 1.25f, MINT, 0);
+      }
+      paint.surface(cx - thumb / 2, cy + 0.75f - thumb / 2, thumb, thumb, thumb / 2, 0x30000000, 0);
+      paint.surface(cx - thumb / 2, cy - thumb / 2, thumb, thumb, thumb / 2, mix(THUMB, MINT, hover), FIELD_STROKE);
    }
 
-   static void slider(int x, int cy, int width, int fill, boolean hover) {
-      box(x, cy - 1, width, 2, 1, 0x35FFFFFF);
-      box(x, cy - 1, fill + 3, 2, 1, SAGE);
-      box(x + fill - 1, cy - 3, 8, 8, 4, 0x31000000);
-      box(x + fill - 0.5f, cy - 3.5f, 7, 7, 3.5f, hover ? -1 : BRIGHT);
-   }
-
-   static void toggle(int right, int cy, boolean on, boolean hover) {
-      box(right - 18, cy - 5, 18, 10, 5, on ? SAGE : hover ? 0x66FFFFFF : 0x3DFFFFFF);
-      box(right - (on ? 8 : 16), cy - 3, 6, 6, 3, on ? 0xFF30433F : BRIGHT);
+   void toggle(int right, int cy, float progress, float hover) {
+      float r = SWITCH_HEIGHT * 0.5f;
+      int track = mix(mix(SWITCH_OFF, SWITCH_HOVER, hover), MINT, progress);
+      paint.surface(right - SWITCH_WIDTH, cy - r, SWITCH_WIDTH, SWITCH_HEIGHT, r, track, FIELD_STROKE);
+      float diameter = SWITCH_HEIGHT - 3;
+      float x = right - SWITCH_WIDTH + 1.5f + progress * (SWITCH_WIDTH - SWITCH_HEIGHT);
+      float y = cy - diameter / 2;
+      paint.surface(x - 0.4f, y + 0.35f, diameter + 0.8f, diameter + 0.8f, r, SHADOW, 0);
+      paint.surface(x, y, diameter, diameter, r, mix(THUMB, SWITCH_THUMB_ON, progress), INNER_STROKE);
    }
 }

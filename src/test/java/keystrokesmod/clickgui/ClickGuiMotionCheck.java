@@ -2,16 +2,65 @@ package keystrokesmod.clickgui;
 
 import java.util.List;
 import keystrokesmod.clickgui.components.Component;
+import keystrokesmod.clickgui.components.impl.ButtonComponent;
 import keystrokesmod.clickgui.components.impl.ModuleComponent;
+import keystrokesmod.clickgui.components.impl.SelectorComponent;
 import keystrokesmod.module.Module;
+import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.GroupSetting;
+import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.module.setting.impl.KeySetting;
 
 /** No OpenGL context or wall-clock sleeps required. */
 public final class ClickGuiMotionCheck {
    private static final long MS = 1_000_000L;
 
+   private static void checkSwitch() {
+      GuiStyle ui = new GuiStyle(null);
+      ButtonSetting flag = new ButtonSetting("Switch", true);
+      ButtonComponent control = new ButtonComponent(new Module("Test", Module.category.render), flag);
+      ui.beginFrame(MS);
+      check(control.switchProgress(ui) == 1, "switch must start at the loaded state");
+      flag.disable();
+      ui.beginFrame(10 * MS);
+      check(control.switchProgress(ui) == 1, "switch jumped on press");
+      ui.beginFrame(87 * MS);
+      float halfway = control.switchProgress(ui);
+      check(halfway > 0 && halfway < 0.3f, "switch must ease out, not move linearly");
+      flag.enable();
+      ui.beginFrame(88 * MS);
+      float reversed = control.switchProgress(ui);
+      check(Math.abs(halfway - reversed) < 0.02f, "switch jumped on reversal");
+      ui.beginFrame(170 * MS);
+      float returning = control.switchProgress(ui);
+      check(returning > 0.8f && returning < 1, "switch must ease in both directions");
+      ui.beginFrame(255 * MS);
+      check(control.switchProgress(ui) == 1, "switch did not finish");
+      ui.beginFrame(260 * MS);
+      flag.disable();
+      ui.beginFrame(270 * MS);
+      check(control.switchProgress(ui) == 0, "offscreen control replayed a stale transition");
+   }
+
+   private static void checkSelector() {
+      SliderSetting mode = new SliderSetting("Mode", true, 0, new String[]{"A", "B", "C"});
+      SelectorComponent selector = new SelectorComponent(mode);
+      check(selector.count() == 4 && selector.index() == 1, "disabled choice shifted existing values");
+      selector.select(0);
+      check(mode.getInput() == -1 && "Disabled".equals(selector.option(0)), "disabled state lost");
+      selector.select(3);
+      check(mode.getInput() == 2 && "C".equals(mode.getSelectedOption()), "incorrect profile index");
+      selector.select(4);
+      check(mode.getInput() == 2, "out of range choice overwrote the value");
+      Module module = new Module("Options", Module.category.render);
+      module.registerSetting(mode);
+      check(new ModuleComponent(module).visibleSettings(new GuiStyle(null), 136, false).get(0) instanceof SelectorComponent,
+         "enum rendered as a numeric slider");
+   }
+
    public static void main(String[] args) {
+      checkSwitch();
+      checkSelector();
       UiTransition reveal = UiTransition.reveal();
       check(reveal.update(true, 0) == 0, "opening must start at zero");
       float halfway = reveal.fraction(130 * MS);

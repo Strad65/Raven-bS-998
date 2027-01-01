@@ -1,6 +1,7 @@
 package keystrokesmod.clickgui.components.impl;
 
 import keystrokesmod.clickgui.GuiStyle;
+import keystrokesmod.clickgui.Frost;
 import keystrokesmod.clickgui.UiTransition;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.setting.impl.GroupSetting;
@@ -23,8 +24,13 @@ public class GroupComponent extends Component {
    @Override
    public void render(GuiStyle ui) {
       int cy = y + hitHeight / 2;
+      if (ui.isModern()) {
+         ui.label(setting.getName(), x, cy, width - Frost.CHEVRON_WIDTH, mix(Frost.BODY, Frost.PRIMARY, hover), Frost.Type.VALUE);
+         ui.chevron(x + width - 5, cy, Frost.MUTED, reveal.fraction(ui.frameTime()) * 90);
+         return;
+      }
       ui.control(x - 4, cy - 10, width + 8, 20, 4, hovered ? ACTIVE : HOVER);
-      ui.label(setting.getName(), x + 3, cy, width - (ui.isModern() ? 6 : 20), ui.accent);
+      ui.label(setting.getName(), x + 3, cy, width - 20, ui.accent);
       ui.detailIcon(isOpened() ? DOWN : RIGHT, x + width - 13, cy);
    }
 

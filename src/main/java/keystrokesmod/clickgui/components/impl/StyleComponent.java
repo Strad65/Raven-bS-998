@@ -24,7 +24,6 @@ public final class StyleComponent extends Component {
       boolean selected = ClickGUI.style.getInputAsInt() == index;
       int color = selected ? ui.accent : hovered ? TEXT : LABEL;
       int cy = y + hitHeight / 2;
-      if (ui.drawOption(ClickGUI.style.getOptions()[index], x, cy, width, selected, hovered)) return;
       int left = x + 5;
       if (height == 16) {
          ui.label((selected ? "> " : "  ") + ClickGUI.style.getOptions()[index], x, cy, width, selected ? 0xFF189AFF : color);

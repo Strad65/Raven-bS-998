@@ -1,6 +1,7 @@
 package keystrokesmod.clickgui.components.impl;
 
 import keystrokesmod.clickgui.GuiStyle;
+import keystrokesmod.clickgui.Frost;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.client.Gui;
@@ -27,15 +28,17 @@ public class BindComponent extends Component {
          return;
       }
       String value = binding ? "Press a key" : currentKey();
-      int w = Math.min(width * 2 / 3, Math.max(30, ui.width(value) + 12));
+      int valueWidth = ui.width(value, Frost.Type.VALUE);
+      int w = Math.min(width * 2 / 3, Math.max(30, valueWidth + 12));
       int right = x + width;
       boolean showIcon = key == null && width > 145 && !ui.isModern();
       if (showIcon) icon(KEY, x, cy, MUTED);
       int left = x + (showIcon ? 18 : 0);
       String name = key != null ? key.getName() : mod.isHidden() ? "Keybind (hidden)" : "Keybind";
-      ui.label(name, left, cy, right - w - left - 4, key == null && mod.isHidden() ? 0xFFFFC783 : LABEL);
-      ui.control(right - w, cy - 8, w, 16, 4, binding ? PURPLE : hovered ? TRACK : LINE);
-      ui.label(value, right - w + Math.max(6, (w - ui.width(value)) / 2), cy, w - 10, binding ? TEXT : ui.accent);
+      ui.label(name, left, cy, right - w - left - 4, key == null && mod.isHidden() ? Frost.UNSAVED : ui.labelColor(hover));
+      if (ui.isModern()) ui.field(right - w, cy, w, hover, binding);
+      else ui.control(right - w, cy - 8, w, 16, 4, binding ? PURPLE : hovered ? TRACK : LINE);
+      ui.label(value, right - w + Math.max(6, (w - valueWidth) / 2), cy, w - 10, binding ? TEXT : ui.accent, Frost.Type.VALUE);
    }
 
    public String currentKey() {
